@@ -1,0 +1,10 @@
+# Build output
+/build/
+
+# Circuit diagrams written by the demo programs
+*.pdf
+*.tex
+
+# Editor and tool state
+.vscode/
+.claude/
