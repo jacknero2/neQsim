@@ -74,7 +74,7 @@ class Operation {
 
 class Gate : public Operation {
  public:
-  // A gate named `name` with the given unitary matrix (aborts if the matrix
+  // A gate named `name` with the given unitary matrix (throws Error if the matrix
   // is not a 2^k x 2^k unitary). `parameters` are kept for display.
   // `number_of_controls` leading qubits are drawn as control dots, with
   // `target_name` drawn on the remaining qubits (defaults to `name`).
@@ -125,7 +125,7 @@ class Gate : public Operation {
   static Gate Evolution(const Observable& hamiltonian, double time);
 
   // Looks up a library gate by name (case-insensitive), consuming
-  // `parameters` for rotation gates, e.g. FromName("RX", {kPi / 2}). Aborts
+  // `parameters` for rotation gates, e.g. FromName("RX", {kPi / 2}). Throws
   // with the list of known names if `name` is unknown.
   static Gate FromName(const std::string& name,
                        const std::vector<double>& parameters = {});

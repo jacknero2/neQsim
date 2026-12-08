@@ -9,9 +9,12 @@ namespace quantum {
 
 void CheckFailed(const char* file, int line, const char* condition_text,
                  const std::string& message) {
-  std::cerr << file << ":" << line << ": Check failed: " << condition_text
-            << ": " << message << std::endl;
-  std::abort();
+  // Keep only the file name: the build directory is noise to a user.
+  std::string path = file;
+  const std::size_t slash = path.find_last_of("/\\");
+  if (slash != std::string::npos) path = path.substr(slash + 1);
+  (void)condition_text;  // The message already says what was expected.
+  throw Error(message, path + ":" + std::to_string(line));
 }
 
 int Log2(std::size_t power_of_two) {

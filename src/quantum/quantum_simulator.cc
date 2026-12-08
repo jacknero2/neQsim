@@ -170,12 +170,12 @@ CircuitDiagram MakeDiagram(
 
 QuantumSimulator::QuantumSimulator() {
   std::random_device device;
-  random_generator_.seed((static_cast<std::uint64_t>(device()) << 32) ^
-                         device());
+  seed_ = (static_cast<std::uint64_t>(device()) << 32) ^ device();
+  random_generator_.seed(seed_);
 }
 
 QuantumSimulator::QuantumSimulator(std::uint64_t seed)
-    : random_generator_(seed) {}
+    : seed_(seed), random_generator_(seed) {}
 
 // ============================================================= Register
 
@@ -373,6 +373,17 @@ void QuantumSimulator::CompileIfNeeded() {
   }
 }
 
+const CompiledCircuit& QuantumSimulator::CompiledPlan() {
+  CompileIfNeeded();
+  return *compiled_circuit_;
+}
+
+void QuantumSimulator::set_converter_options(ConverterOptions options) {
+  CheckCircuitIsEditable();
+  converter_.set_options(options);
+  compiled_circuit_.reset();
+}
+
 RunStatus QuantumSimulator::RunCircuit(bool verbose) {
   QUANTUM_CHECK(number_of_qubits_ > 0,
                 "Add qubits before running the circuit");
@@ -389,6 +400,10 @@ RunStatus QuantumSimulator::RunCircuit(bool verbose) {
   }
 
   while (next_step_index_ < steps.size()) {
+    if (cancel_flag_ != nullptr &&
+        cancel_flag_->load(std::memory_order_relaxed)) {
+      return RunStatus::kCancelled;
+    }
     const CompiledStep& step = steps[next_step_index_];
     if (verbose) {
       std::cout << Heading("Step " + std::to_string(next_step_index_ + 1) +
@@ -398,6 +413,7 @@ RunStatus QuantumSimulator::RunCircuit(bool verbose) {
     }
     ExecuteStep(step, verbose);
     ++next_step_index_;
+    if (progress_callback_) progress_callback_(next_step_index_, steps.size());
 
     if (step.pause_after && next_step_index_ < steps.size()) {
       is_paused_ = true;

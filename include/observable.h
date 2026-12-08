@@ -39,13 +39,13 @@ class Observable {
   // {I, X, Y, Z} (case-insensitive), e.g. PauliString("ZZ") for Z ⊗ Z.
   static Observable PauliString(const std::string& paulis);
 
-  // Any Hermitian 2^k x 2^k matrix, displayed as `name`. Aborts if the
+  // Any Hermitian 2^k x 2^k matrix, displayed as `name`. Throws Error if the
   // matrix is not Hermitian.
   static Observable FromMatrix(const std::string& name,
                                const Matrix& hermitian);
 
   // Reuses a gate that is also Hermitian (X, Y, Z, H, SWAP, CZ, ...) as an
-  // observable with the gate's name. Aborts for non-Hermitian gates.
+  // observable with the gate's name. Throws Error for non-Hermitian gates.
   static Observable FromGate(const Gate& gate);
 
   // Real linear combinations, e.g. 0.5 * PauliString("ZZ") +

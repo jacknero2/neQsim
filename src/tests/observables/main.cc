@@ -5,10 +5,15 @@
 
 #include <cmath>
 #include <random>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include "common.h"
 #include "gates.h"
 #include "matrix.h"
 #include "observable.h"
+#include "pauli_sum.h"
 #include "qubit.h"
 #include "testing/test_framework.h"
 
@@ -83,7 +88,63 @@ void TestObservableMeasurement(TestContext& test) {
                   "X on |0> is 50/50");
 }
 
+void TestPauliSum(TestContext& test) {
+  std::mt19937_64 generator(31);
+  const QuantumState state = testing::RandomState(5, generator);
+  // Each single term against the dense observable on the same qubits.
+  const std::vector<std::pair<std::string, std::vector<int>>> cases = {
+      {"Z", {3}}, {"X", {0}}, {"Y", {4}}, {"ZZ", {1, 4}},
+      {"XY", {2, 0}}, {"YZX", {4, 1, 2}}, {"IXZ", {0, 3, 1}}};
+  for (const auto& [paulis, qubits] : cases) {
+    PauliSum sum;
+    sum.AddTerm(1.0, paulis, qubits);
+    test.ExpectNear(sum.Expectation(state),
+                    Observable::PauliString(paulis).Expectation(state, qubits),
+                    1e-12, "PauliSum matches the dense observable for " +
+                               paulis);
+  }
+  // A weighted sum is the weighted sum of its terms.
+  PauliSum hamiltonian;
+  hamiltonian.AddTerm(0.5, "zz", {0, 1});
+  hamiltonian.AddTerm(-1.25, "X", {2});
+  const double expected =
+      0.5 * Observable::PauliString("ZZ").Expectation(state, {0, 1}) -
+      1.25 * Observable::PauliString("X").Expectation(state, {2});
+  test.ExpectNear(hamiltonian.Expectation(state), expected, 1e-12,
+                  "PauliSum adds its terms");
+  test.Expect(hamiltonian.ToString() == "0.5 Z0 Z1 - 1.25 X2",
+              "PauliSum prints its terms (got " + hamiltonian.ToString() +
+                  ")");
+  test.Expect(hamiltonian.MinimumNumberOfQubits() == 3,
+              "PauliSum reports the qubits it needs");
+}
+
+void TestErrorsAreExceptions(TestContext& test) {
+  bool caught = false;
+  std::string message;
+  try {
+    Observable::PauliString("ZQ");
+  } catch (const Error& error) {
+    caught = true;
+    message = error.message();
+  }
+  test.Expect(caught, "An invalid Pauli string throws quantum::Error");
+  test.Expect(message.find("Q") != std::string::npos,
+              "The error message names the bad letter (got: " + message +
+                  ")");
+  caught = false;
+  try {
+    PauliSum sum;
+    sum.AddTerm(1.0, "ZZ", {0});
+  } catch (const Error& error) {
+    caught = !error.location().empty();
+  }
+  test.Expect(caught, "Errors carry the source location of the check");
+}
+
 constexpr testing::TestCase kTestCases[] = {
+    {"Pauli sums", TestPauliSum},
+    {"Errors are exceptions", TestErrorsAreExceptions},
     {"Observables", TestObservables},
     {"Observable measurement", TestObservableMeasurement},
 };

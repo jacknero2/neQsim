@@ -4,9 +4,12 @@
 // Build and run:  make tests/simulator && ./build/debug/bin/tests/simulator
 // All test programs:  make test
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
+#include "common.h"
 #include "gates.h"
 #include "matrix.h"
 #include "observable.h"
@@ -17,6 +20,7 @@
 namespace quantum {
 namespace {
 
+using testing::MaximumDifference;
 using testing::TestContext;
 
 void TestSimulatorPauseAndResume(TestContext& test) {
@@ -86,7 +90,61 @@ void TestSimulatorCustomGates(TestContext& test) {
                   "|100> becomes |001> after two swaps");
 }
 
+void TestSimulatorControl(TestContext& test) {
+  // The seed is recorded, and a fixed seed reproduces a random run.
+  QuantumSimulator random_seeded;
+  QuantumSimulator same_seed(random_seeded.seed());
+  random_seeded.AddQubits(3);
+  same_seed.AddQubits(3);
+  test.Expect(MaximumDifference(random_seeded.state().amplitudes(),
+                                same_seed.state().amplitudes()) == 0.0,
+              "seed() reproduces a randomly seeded simulator");
+
+  // Progress reports every compiled step.
+  QuantumSimulator simulator(/*seed=*/3);
+  simulator.AddQubits(3, InitialState::kZero);
+  simulator.AddGate("H", {0});
+  simulator.AddMeasurement({0});
+  simulator.AddGate("X", {1});
+  simulator.AddMeasurement({1});
+  std::vector<std::size_t> reports;
+  simulator.set_progress_callback(
+      [&reports](std::size_t completed, std::size_t total) {
+        reports.push_back(completed * 100 + total);
+      });
+  const std::size_t total = simulator.CompiledPlan().steps.size();
+  simulator.RunCircuit();
+  test.Expect(reports.size() == total && reports.back() == total * 101,
+              "Progress is reported after every step");
+
+  // A set cancel flag stops the run before the next step; clearing it
+  // lets the run resume.
+  std::atomic<bool> cancel(true);
+  simulator.Reset();
+  simulator.set_progress_callback(nullptr);
+  simulator.set_cancel_flag(&cancel);
+  test.Expect(simulator.RunCircuit() == RunStatus::kCancelled &&
+                  simulator.next_step_index() == 0,
+              "A set cancel flag stops the run");
+  cancel = false;
+  test.Expect(simulator.RunCircuit() == RunStatus::kFinished,
+              "Clearing the flag lets the run finish");
+
+  // Bad input throws instead of aborting, and the simulator stays usable.
+  bool caught = false;
+  try {
+    simulator.Reset();
+    simulator.AddGate("H", {7});
+  } catch (const Error&) {
+    caught = true;
+  }
+  test.Expect(caught, "An out-of-range qubit throws quantum::Error");
+  test.Expect(simulator.RunCircuit() == RunStatus::kFinished,
+              "The simulator still runs after a caught error");
+}
+
 constexpr testing::TestCase kTestCases[] = {
+    {"Seed, progress and cancellation", TestSimulatorControl},
     {"Simulator pause and resume", TestSimulatorPauseAndResume},
     {"Simulator reproducibility", TestSimulatorReproducibility},
     {"Simulator custom gates", TestSimulatorCustomGates},

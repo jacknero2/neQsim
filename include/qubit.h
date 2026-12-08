@@ -31,7 +31,7 @@ class Qubit {
   // The |0> state.
   Qubit();
 
-  // alpha|0> + beta|1>, normalized automatically. Aborts if both are zero.
+  // alpha|0> + beta|1>, normalized automatically. Throws Error if both are zero.
   Qubit(Complex alpha, Complex beta);
 
   // Common named states.
@@ -88,7 +88,7 @@ class QuantumState {
   explicit QuantumState(const Qubit& qubit);
 
   // Arbitrary amplitudes; the length must be a power of two. Normalized
-  // automatically. Aborts on the zero vector.
+  // automatically. Throws Error on the zero vector.
   explicit QuantumState(StateVector amplitudes);
 
   // Computational basis state |basis_index> on `number_of_qubits` qubits.
@@ -122,7 +122,7 @@ class QuantumState {
   // Euclidean norm of the amplitude vector (1 for a valid state).
   double Norm() const;
 
-  // Rescales the amplitudes to unit norm. Aborts on the zero vector.
+  // Rescales the amplitudes to unit norm. Throws Error on the zero vector.
   void Normalize();
 
   // Projective computational-basis measurement of the listed qubits.
@@ -150,7 +150,7 @@ class QuantumState {
   std::string ToString(int precision = 4, double threshold = 1e-6) const;
 
  private:
-  // Aborts if `qubit` is not a valid index for this state.
+  // Throws Error if `qubit` is not a valid index for this state.
   void CheckQubit(int qubit) const;
 
   int number_of_qubits_ = 0;

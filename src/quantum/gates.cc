@@ -22,7 +22,7 @@ std::string ToUpper(std::string text) {
   return text;
 }
 
-// Aborts unless `parameters` has exactly `expected` entries.
+// Throws Error unless `parameters` has exactly `expected` entries.
 void CheckParameterCount(const std::string& name,
                          const std::vector<double>& parameters,
                          std::size_t expected) {

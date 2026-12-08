@@ -27,7 +27,7 @@ std::string FormatNumber(double value) {
   return stream.str();
 }
 
-// Aborts unless `qubits` matches the observable's qubit count.
+// Throws Error unless `qubits` matches the observable's qubit count.
 void CheckQubitCount(const Observable& observable,
                      const std::vector<int>& qubits) {
   QUANTUM_CHECK(static_cast<int>(qubits.size()) ==

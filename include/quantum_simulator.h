@@ -25,8 +25,10 @@
 #ifndef NEQSIM_QUANTUM_SIMULATOR_H_
 #define NEQSIM_QUANTUM_SIMULATOR_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <random>
@@ -51,14 +53,21 @@ enum class InitialState {
 
 // Outcome of a call to RunCircuit().
 enum class RunStatus {
-  kPaused,    // Stopped after an operation flagged with pause.
-  kFinished,  // Every operation in the circuit has been applied.
+  kPaused,     // Stopped after an operation flagged with pause.
+  kFinished,   // Every operation in the circuit has been applied.
+  kCancelled,  // Stopped early because the cancel flag was set.
 };
+
+// Called after each compiled step with the number of steps done so far
+// and the total, for progress reporting.
+using ProgressCallback =
+    std::function<void(std::size_t completed_steps, std::size_t total_steps)>;
 
 class QuantumSimulator {
  public:
   // Creates an empty simulator: no qubits, no operations. The random
-  // generator (initial states, measurement collapse) is seeded randomly.
+  // generator (initial states, measurement collapse) is seeded randomly;
+  // seed() reports the seed chosen, so the run can be reproduced.
   QuantumSimulator();
 
   // Same as above, but with a fixed seed for reproducible runs.
@@ -138,6 +147,17 @@ class QuantumSimulator {
     return static_cast<int>(operations_.size());
   }
 
+  // Every operation added so far, in insertion order (for drawing and
+  // inspecting the circuit; the simulator owns them).
+  const std::vector<std::unique_ptr<Operation>>& operations() const {
+    return operations_;
+  }
+
+  // Diagram label of each qubit's initial state, e.g. "|0⟩", "|+⟩".
+  const std::vector<std::string>& initial_state_labels() const {
+    return initial_state_labels_;
+  }
+
   // ---------------------------------------------------------------------
   // Execution.
   // ---------------------------------------------------------------------
@@ -156,6 +176,36 @@ class QuantumSimulator {
   // Restores the initial register state and clears results, keeping the
   // qubits and circuit so it can be run again or edited.
   void Reset();
+
+  // The seed of the random generator (given or chosen at construction).
+  std::uint64_t seed() const { return seed_; }
+
+  // Called after every compiled step of RunCircuit(); pass nullptr to stop.
+  // Runs on the thread that calls RunCircuit().
+  void set_progress_callback(ProgressCallback callback) {
+    progress_callback_ = std::move(callback);
+  }
+
+  // RunCircuit() checks `*flag` before each compiled step and returns
+  // kCancelled once it is true. The flag may be set from another thread;
+  // the simulator does not own it, and it must outlive the runs that use
+  // it. Pass nullptr to stop checking. A cancelled run can be resumed with
+  // RunCircuit() after clearing the flag, or restarted with Reset().
+  void set_cancel_flag(const std::atomic<bool>* flag) { cancel_flag_ = flag; }
+
+  // Compilation settings (fusion, kernels). Changing them recompiles the
+  // circuit on the next run; allowed only before the circuit starts.
+  void set_converter_options(ConverterOptions options);
+  const ConverterOptions& converter_options() const {
+    return converter_.options();
+  }
+
+  // The compiled plan, compiling now if needed (without running). Useful
+  // for cost estimates: steps, fused block sizes, kernels.
+  const CompiledCircuit& CompiledPlan();
+
+  // Index of the next compiled step RunCircuit() will execute.
+  std::size_t next_step_index() const { return next_step_index_; }
 
   // ---------------------------------------------------------------------
   // Inspection and visualization.
@@ -190,11 +240,11 @@ class QuantumSimulator {
   }
 
  private:
-  // Aborts with a message if any index in `qubits` is out of range or
+  // Throws Error if any index in `qubits` is out of range or
   // repeated.
   void CheckQubitIndices(const std::vector<int>& qubits) const;
 
-  // Aborts if the circuit has started running; edits require Reset().
+  // Throws Error if the circuit has started running; edits require Reset().
   void CheckCircuitIsEditable() const;
 
   // Appends an operation, applying the pause flag.
@@ -223,7 +273,10 @@ class QuantumSimulator {
   bool is_paused_ = false;
 
   std::vector<MeasurementResult> measurement_results_;
+  std::uint64_t seed_ = 0;
   std::mt19937_64 random_generator_;
+  ProgressCallback progress_callback_;
+  const std::atomic<bool>* cancel_flag_ = nullptr;  // Not owned.
 };
 
 }  // namespace quantum

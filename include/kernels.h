@@ -29,7 +29,7 @@ enum class KernelBackend {
 bool SimdKernelsAvailable();
 
 // Selects the implementation for later kernel calls. The default is kSimd
-// when available, else kScalar. Aborts if kSimd is requested but not
+// when available, else kScalar. Throws Error if kSimd is requested but not
 // available. Not thread-safe: switch between runs, not during one.
 void SetKernelBackend(KernelBackend backend);
 

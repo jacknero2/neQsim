@@ -30,7 +30,7 @@ inline Complex Multiply(Complex left, Complex right) {
           left.real() * right.imag() + left.imag() * right.real()};
 }
 
-// Converts qubit indices to bit positions, aborting on bad indices.
+// Converts qubit indices to bit positions, throwing Error on bad indices.
 QubitLayout MakeLayout(const std::vector<int>& qubits, std::size_t dimension,
                        int number_of_qubits) {
   QUANTUM_CHECK(dimension == (std::size_t{1} << qubits.size()),

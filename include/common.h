@@ -6,7 +6,9 @@
 
 #include <complex>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace quantum {
@@ -22,14 +24,40 @@ inline constexpr double kPi = 3.14159265358979323846;
 // Absolute tolerance for floating-point comparisons (unitarity, norms, ...).
 inline constexpr double kTolerance = 1e-9;
 
-// Prints "file:line: Check failed: condition_text: message" to stderr and
-// aborts. Called by QUANTUM_CHECK; not meant to be used directly.
+// Thrown when a QUANTUM_CHECK fails: an API precondition was violated (bad
+// qubit index, non-unitary gate, register too large, ...). Applications
+// catch it to report the problem and carry on; programs that do not catch
+// it stop, as they would on any uncaught exception.
+//
+// This is the library's only use of exceptions. A desktop application
+// cannot let one bad input file terminate the process, and a status-return
+// design would touch every function that validates its arguments.
+class Error : public std::runtime_error {
+ public:
+  Error(std::string message, std::string location)
+      : std::runtime_error(location + ": " + message),
+        message_(std::move(message)),
+        location_(std::move(location)) {}
+
+  // What went wrong, for a person: "Qubit index 5 out of range".
+  const std::string& message() const { return message_; }
+
+  // Where the check is in the library source, e.g. "kernels.cc:42".
+  const std::string& location() const { return location_; }
+
+ private:
+  std::string message_;
+  std::string location_;
+};
+
+// Throws an Error for a failed check. Called by QUANTUM_CHECK; not meant to
+// be used directly.
 [[noreturn]] void CheckFailed(const char* file, int line,
                               const char* condition_text,
                               const std::string& message);
 
-// Aborts with a descriptive message when `condition` is false. Used for API
-// misuse (bad qubit index, non-unitary gate, ...) in place of exceptions
+// Throws quantum::Error with a descriptive message when `condition` is
+// false. Used for API misuse (bad qubit index, non-unitary gate, ...)
 #define QUANTUM_CHECK(condition, message)                              \
   do {                                                                 \
     if (!(condition)) {                                                \
