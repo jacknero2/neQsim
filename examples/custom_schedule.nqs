@@ -1,0 +1,18 @@
+neqsim 1
+# A custom schedule that slows down near the minimum gap. Drag the points
+# in the Annealing tab's Schedule view; the file follows.
+problem ising {
+  coupling 0, 1, -1
+  coupling 1, 2, -1
+  coupling 2, 3, -1
+  field 0, 0.4
+}
+
+anneal {
+  time = 6
+  steps = 120
+  A(s) = piecewise(s, 0, 1, 0.3, 0.75, 0.6, 0.35, 1, 0)
+  B(s) = piecewise(s, 0, 0, 0.3, 0.25, 0.6, 0.65, 1, 1)
+}
+
+report success_probability, expected_energy

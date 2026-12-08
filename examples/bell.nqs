@@ -1,0 +1,17 @@
+neqsim 1
+# Bell state: H then CNOT entangles two qubits; measurements agree.
+# Step through it with F10 to watch the Bloch vectors shrink as the
+# qubits become entangled.
+qubits 2
+
+circuit {
+  h q[0]
+  pause "superposition"
+  cx q[0], q[1]
+  pause "entangled"
+  expect Z0 Z1                 # +1: the qubits always agree
+}
+
+observe Z0 Z1 + X0 X1          # = 2 for the Bell state |Φ+⟩
+measure q shots 1000
+run { seed = 1 }

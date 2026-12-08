@@ -1,0 +1,23 @@
+neqsim 1
+# Quantum phase estimation of P(2π φ) acting on its eigenstate |1⟩, with
+# 4 counting qubits. φ = 5/16 is exact in 4 bits, so the outcome is 0101
+# with certainty; try φ = 0.3 to see the spread.
+const phi = 5/16
+qubits 5 init |00001>          # q[0..3] count, q[4] holds the eigenstate
+
+circuit {
+  h q[0]; h q[1]; h q[2]; h q[3]
+  # q[k] controls U^(2^(3-k)).
+  for k in [0:3] { cp(2*pi*phi*2^(3-k)) q[k], q[4] }
+  pause "phases kicked back"
+
+  # Inverse quantum Fourier transform on q[0..3].
+  swap q[1], q[2]; swap q[0], q[3]
+  h q[3]
+  cp(-pi/2) q[3], q[2]; h q[2]
+  cp(-pi/4) q[3], q[1]; cp(-pi/2) q[2], q[1]; h q[1]
+  cp(-pi/8) q[3], q[0]; cp(-pi/4) q[2], q[0]; cp(-pi/2) q[1], q[0]; h q[0]
+}
+
+measure q[0], q[1], q[2], q[3] shots 1000
+run { seed = 4 }

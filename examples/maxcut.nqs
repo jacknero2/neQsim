@@ -1,0 +1,16 @@
+neqsim 1
+# MaxCut on a 6-vertex ring with two chords, by quantum annealing.
+# Longer anneals find the best cut more often; the Annealing tab shows
+# the gap that sets how long is long enough.
+problem maxcut {
+  edge 0, 1; edge 1, 2; edge 2, 3; edge 3, 4; edge 4, 5; edge 5, 0
+  edge 0, 3
+  edge 1, 4
+}
+
+anneal { time = T; steps = 20 * T; pause_every = 10 }
+sweep T in [1, 2, 4, 8, 16]
+
+measure q shots 1000
+report success_probability, approximation_ratio, tts99
+run { seed = 5 }

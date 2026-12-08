@@ -1,0 +1,14 @@
+neqsim 1
+# GHZ state on n qubits: (|00…0⟩ + |11…1⟩)/√2. Change n and watch the
+# diagram, the cost estimate and the entanglement entropy follow.
+const n = 5
+qubits n
+
+circuit {
+  h q[0]
+  for i in [0:n-2] { cx q[i], q[i+1] }
+  pause "GHZ"
+}
+
+measure q shots 2000
+run { seed = 2 }

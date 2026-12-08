@@ -1,0 +1,161 @@
+// The main window of neQsim Studio: the experiment file on the left, kept
+// in sync with the circuit diagram, annealing view, state, results and
+// run records on the right; the cost of a run in the status bar before it
+// starts, and its diagnostics after.
+#ifndef NEQSIM_GUI_MAIN_WINDOW_H_
+#define NEQSIM_GUI_MAIN_WINDOW_H_
+
+#include <memory>
+#include <optional>
+
+#include <QFutureWatcher>
+#include <QMainWindow>
+#include <QString>
+#include <QTimer>
+
+#include "app/runner.h"
+#include "gui/preview.h"
+#include "gui/run_controller.h"
+
+class QAction;
+class QLabel;
+class QProgressBar;
+class QTabWidget;
+class QToolButton;
+
+namespace neqsim::gui {
+
+class AnnealingView;
+class CircuitView;
+class CodeEditor;
+class CompareView;
+class GatePalette;
+class Inspector;
+class ProjectPanel;
+class ResultsView;
+class StateView;
+
+class MainWindow : public QMainWindow {
+  Q_OBJECT
+
+ public:
+  explicit MainWindow(QWidget* parent = nullptr);
+
+  // Opens a file; examples open as untitled copies so they stay pristine.
+  bool OpenFile(const QString& path, bool as_copy = false);
+  void NewFile();
+
+  // For the command line: run once the preview is ready, then call
+  // `done` (used to take screenshots for the documentation).
+  void RunWhenReady(std::function<void()> done);
+  void ShowTab(const QString& name);
+  // Closes without asking to save (the command line's screenshot mode).
+  void CloseWithoutSaving();
+
+  // Scripted actions for the command line (testing and documentation
+  // figures): "step", "spectrum", "watch", "select:<n>", "delete:<n>",
+  // "insert:<gate>:<qubit>:<after>", "schedule:<A>|<B>", "print-text".
+  void PerformAction(const QString& action);
+
+ protected:
+  void closeEvent(QCloseEvent* event) override;
+
+ private:
+  void BuildActions();
+  void BuildLayout();
+  void ConnectSignals();
+
+  // The document.
+  bool Save();
+  bool SaveAs();
+  bool MaybeSave();
+  void SetDocument(const QString& text, const QString& path, const QString& base_directory,
+                   const QString& title);
+  void UpdateTitle();
+  QString BaseDirectory() const;
+  QString RunsDirectory() const;
+  void AddRecentFile(const QString& path);
+  void UpdateRecentMenu();
+
+  // The live preview.
+  void SchedulePreview();
+  void StartPreview();
+  void PreviewFinished();
+  void ApplyPreview(const Preview& preview);
+
+  // Keeping the file and the views in sync.
+  void EditorCursorMoved(SourceLocation location);
+  void OperationSelected(int operation);
+  void InsertGate(const QString& gate, int qubit, int after_operation);
+  void DeleteOperation(int operation);
+  void ApplyScheduleEdit(const QString& driver, const QString& problem);
+  // Start and end positions of the whole statement that starts at `position`.
+  std::pair<int, int> StatementExtent(int position) const;
+  std::vector<QString> QubitNames() const;
+
+  // Running.
+  bool CheckRunnable(bool ask_for_long_runs);
+  void Run();
+  void Step();
+  void Stop();
+  void CheckConvergence();
+  void WatchAnneal(int samples);
+  void Rerun(const QString& record_directory);
+  void RunFinished(std::shared_ptr<ExperimentResults> results, const QString& record);
+  void ShowPause(std::shared_ptr<StepSnapshot> snapshot);
+  void RunFailed(const QString& message, SourceLocation location);
+  void UpdateRunActions();
+  QString Provenance() const;
+
+  // Exports and help.
+  void ExportQasm();
+  void ExportExpanded();
+  void ExportDiagram();
+  void ShowMetricHelp();
+  void ShowLanguageHelp();
+
+  // Document state.
+  QString file_path_;       // Empty for an untitled file.
+  QString base_directory_;  // For relative paths in an untitled file.
+  QString title_;           // Window title of an untitled file.
+
+  // Preview state.
+  QTimer preview_timer_;
+  QFutureWatcher<Preview>* preview_watcher_;
+  int preview_generation_ = 0;
+  bool preview_pending_ = false;
+  std::optional<Preview> preview_;
+  std::function<void()> run_when_ready_;
+  bool showing_results_of_stepping_ = false;
+  QString rerun_original_;
+
+  RunController* controller_;
+
+  // Widgets.
+  CodeEditor* editor_;
+  QTabWidget* tabs_;
+  GatePalette* palette_;
+  CircuitView* circuit_;
+  Inspector* inspector_;
+  AnnealingView* annealing_;
+  StateView* state_;
+  ResultsView* results_;
+  CompareView* compare_;
+  ProjectPanel* project_;
+  QLabel* problems_label_;
+  QLabel* estimate_label_;
+  QLabel* run_label_;
+  QProgressBar* progress_;
+  QToolButton* stop_button_;
+
+  // Actions.
+  QAction* run_action_;
+  QAction* step_action_;
+  QAction* stop_action_;
+  QAction* convergence_action_;
+  QMenu* recent_menu_;
+};
+
+}  // namespace neqsim::gui
+
+#endif  // NEQSIM_GUI_MAIN_WINDOW_H_

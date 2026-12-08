@@ -1,0 +1,184 @@
+# Builds, tests and packages neQsim on Linux, macOS and Windows.
+#
+# Every push and pull request runs the tests on all three systems. The
+# installers are uploaded as build artifacts of each run; pushing a tag
+# such as v1.0.0 also attaches them to a GitHub release:
+#
+#   Ubuntu 22.04 / 24.04   neqsim_<version>_<codename>_amd64.deb
+#   Any Linux              neQsim_Studio-<version>-x86_64.AppImage
+#   macOS (Apple silicon)  neqsim-<version>-macOS-arm64.dmg
+#   macOS (Intel)          neqsim-<version>-macOS-x64.dmg
+#   Windows                neqsim-<version>-Windows-x64.exe (+ portable .zip)
+
+name: build
+
+on:
+  push:
+    branches: [main, desktop-app]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  QT_VERSION: "6.8.3"
+
+jobs:
+  # Sanitizer build of the engine, app core and command-line tool.
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cmake --preset debug -DNEQSIM_BUILD_GUI=OFF
+      - run: cmake --build --preset debug
+      - run: ctest --preset debug
+
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt and tools from Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build qt6-base-dev libqt6svg6-dev \
+            libgl1-mesa-dev dpkg-dev
+      - run: cmake --preset package
+      - run: cmake --build --preset package
+      - run: ctest --preset package
+      - name: Self-test of the built program
+        run: build/package/neqsim selftest
+      - name: Screenshot of the application (offscreen)
+        run: QT_QPA_PLATFORM=offscreen build/package/src/studio/neqsim-studio examples/grover.nqs --screenshot screenshot.png
+      - name: Make the .deb
+        run: |
+          cd build/package
+          cpack -G DEB
+          codename=$(lsb_release -cs)
+          for file in neqsim_*_amd64.deb; do
+            mv "$file" "${file%_amd64.deb}_${codename}_amd64.deb"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neqsim-${{ matrix.os }}
+          path: |
+            build/package/*.deb
+            screenshot.png
+
+  appimage:
+    runs-on: ubuntu-22.04  # The oldest supported glibc runs everywhere newer.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libfuse2 libxcb-cursor0
+      - run: cmake --preset package
+      - run: cmake --build --preset package
+      - run: ctest --preset package
+      - name: Make the AppImage
+        run: |
+          DESTDIR=AppDir cmake --install build/package --prefix /usr
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          version=$(grep -m1 -oP 'VERSION \K[0-9.]+' CMakeLists.txt)
+          export LINUXDEPLOY_OUTPUT_VERSION=$version
+          export QMAKE=$(which qmake)
+          export EXTRA_QT_MODULES="svg"
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/org.neqsim.studio.desktop \
+            --icon-file packaging/icons/neqsim-studio-256.png --icon-filename neqsim-studio \
+            --plugin qt --output appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neqsim-appimage
+          path: "*.AppImage"
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14        # Apple silicon
+          - os: macos-15-intel  # Intel; change if the runner label changes
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+      - name: Install OpenMP and Ninja
+        run: brew install libomp ninja
+      - run: cmake --preset package -DOpenMP_ROOT=$(brew --prefix libomp)
+      - run: cmake --build --preset package
+      - run: ctest --preset package
+      - name: Make the .dmg
+        run: cd build/package && cpack -G DragNDrop
+      - name: Check the bundled application starts
+        run: |
+          hdiutil attach build/package/neqsim-*.dmg -mountpoint /tmp/neqsim
+          "/tmp/neqsim/neQsim Studio.app/Contents/MacOS/neqsim" selftest
+          QT_QPA_PLATFORM=offscreen "/tmp/neqsim/neQsim Studio.app/Contents/MacOS/neQsim Studio" --screenshot screenshot.png
+          hdiutil detach /tmp/neqsim
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neqsim-${{ matrix.os }}
+          path: |
+            build/package/*.dmg
+            screenshot.png
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cmake --preset package
+      - run: cmake --build --preset package
+      - run: ctest --preset package
+      - name: Make the installer and the portable .zip
+        run: |
+          cd build/package
+          cpack -G "NSIS;ZIP"
+      - name: Check the installed programs start
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem build/package/neqsim-*.exe | Select-Object -First 1
+          Start-Process $installer.FullName -ArgumentList "/S", "/D=C:\neqsim-test" -Wait
+          & C:\neqsim-test\bin\neqsim.exe selftest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neqsim-windows
+          path: |
+            build/package/*.exe
+            build/package/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [sanitizers, ubuntu, appimage, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.deb
+            artifacts/**/*.AppImage
+            artifacts/**/*.dmg
+            artifacts/**/*.exe
+            artifacts/**/*.zip

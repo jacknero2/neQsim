@@ -1,0 +1,13 @@
+neqsim 1
+# Success probability against anneal time over 10 random spin glasses
+# (Sherrington–Kirkpatrick, 8 spins): medians with 95% bootstrap
+# intervals, as reported in benchmark papers.
+problem spinglass { spins 8; seed instance }
+
+anneal { time = T; steps = 10 * T + 20 }
+sweep T in [2, 8, 32]
+sweep instance in [1:10]
+statistics over instance
+
+report success_probability, approximation_ratio
+run { seed = 6 }

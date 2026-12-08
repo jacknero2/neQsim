@@ -1,0 +1,10 @@
+neqsim 1
+# Landau–Zener: one spin swept from the driver's ground state |+⟩ to the
+# ground state of Z. Slow sweeps (large T) stay adiabatic and succeed;
+# fast ones leave the spin in a superposition.
+problem ising { field 0, 1 }
+
+anneal { time = T; steps = 400 }
+sweep T in [0.25, 0.5, 1, 2, 4, 8, 16]
+
+report success_probability, expected_energy

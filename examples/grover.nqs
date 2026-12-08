@@ -1,0 +1,28 @@
+neqsim 1
+# Grover search for |101⟩ among 8 states: two iterations give
+# P(101) = 0.945. Step through it (F10) to see the amplitude grow.
+qubits 3
+
+# Flips the sign of |101⟩.
+gate oracle a, b, c { x b; h c; ccx a, b, c; h c; x b }
+# Inversion about the mean.
+gate diffusion a, b, c {
+  h a; h b; h c
+  x a; x b; x c
+  h c; ccx a, b, c; h c
+  x a; x b; x c
+  h a; h b; h c
+}
+
+circuit {
+  h q
+  pause "uniform"
+  for k in [1:2] {
+    oracle q[0], q[1], q[2]
+    diffusion q[0], q[1], q[2]
+    pause "iteration"
+  }
+}
+
+measure q shots 1000
+run { seed = 3 }

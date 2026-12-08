@@ -46,7 +46,9 @@ else
 endif
 
 # ------------------------------------------------------------- discovery
-ALL_SRCS    := $(shell find $(SRC_DIR) -type f -name '*.cc')
+# src/studio (the Qt desktop app) needs Qt and is built by CMake only.
+ALL_SRCS    := $(shell find $(SRC_DIR) -path $(SRC_DIR)/studio -prune -o \
+                 -type f -name '*.cc' -print)
 MAIN_DIRS   := $(patsubst %/main.cc,%,$(filter %/main.cc,$(ALL_SRCS)))
 
 # Directory of a file, without the trailing slash
