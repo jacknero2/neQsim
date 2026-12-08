@@ -28,8 +28,8 @@ measurements, drawn by `GenerateCircuitDiagram()`.*
 - **Diagrams**: textbook-style circuit diagrams as terminal text, PDF (no
   external tools needed), or quantikz LaTeX.
 - **Performance**: gate fusion with a cost model, specialized kernels,
-  OpenMP multithreading, and AVX2 in release builds (see
-  [Performance](#performance)).
+  OpenMP multithreading, and hand-written AVX2 + FMA kernels in release
+  builds (see [Performance](#performance)).
 
 ## Quick start
 
@@ -39,8 +39,9 @@ Requirements: `g++` with C++20 and OpenMP support (GCC 11 or newer), and
 ```sh
 make MODE=release                        # build everything (optimized)
 ./build/release/bin/final-project        # basic demo
-./build/release/bin/advanced_demo        # Grover's search + phase estimation (~30 s)
+./build/release/bin/advanced_demo        # Grover's search + phase estimation (~22 s)
 ./build/release/bin/tests                # test suite
+./build/release/bin/benchmark            # kernel and circuit timings (~4 min)
 ```
 
 `make` alone builds the debug configuration, which adds AddressSanitizer
@@ -123,8 +124,8 @@ simulator.Reset();          // Back to the initial state, circuit kept.
  user API              compile                         execute
  ─────────             ───────                         ───────
  AddQubits    ─┐
- AddGate       ├─▶  Converter                     ─▶  kernels
- AddMeasurement│     1. schedule into layers           ApplyMatrix  (1q, 2q, general)
+ AddGate       ├─▶  Converter                     ─▶  kernels (scalar or AVX2)
+ AddMeasurement│     1. schedule into layers           ApplyMatrix  (1q–4q, general)
  AddPause     ─┘     2. fuse gates (cost model)        ApplyDiagonal
                      3. drop identities, detect         on the 2^n state vector
                         diagonal blocks
@@ -146,6 +147,18 @@ simulator.Reset();          // Back to the initial state, circuit kept.
 The full 2ⁿ × 2ⁿ operator is never built. A k-qubit block is applied by
 walking the 2ⁿ⁻ᵏ groups of amplitudes it mixes, at O(2ⁿ · 2ᵏ) cost.
 
+**SIMD kernels.** When the compiler targets a CPU with AVX2 and FMA (release
+builds use `-march=native`), every kernel also has a hand-written
+vectorized version, used by default. A 256-bit register holds two complex
+amplitudes, and each complex multiply-add costs two fused multiply-adds.
+If a block does not touch the lowest bit, each register holds the same
+amplitude of two neighboring groups. If it does, each register holds a
+pair of amplitudes from the same group, so both cases run at full width.
+The diagonal kernel finds each amplitude's phase with one BMI2 `pext`
+instruction. `SetKernelBackend()` in [`kernels.h`](include/kernels.h)
+switches between the SIMD and scalar versions at runtime. The fusion cost
+model has separate measured cost tables for each version.
+
 **Conventions.** Qubit 0 is the leftmost tensor factor (most significant
 bit), so basis states read `|q0 q1 … q(n−1)⟩`. In multi-qubit gates, control
 qubits are listed first, then targets.
@@ -159,12 +172,14 @@ qubits are listed first, then targets.
 | [`include/gates.h`](include/gates.h) | `Operation` base class, `Gate`, and the gate library |
 | [`include/observable.h`](include/observable.h) | `Observable`, `Measurement`, `ExpectationValue` |
 | [`include/converter.h`](include/converter.h) | Scheduling, fusion, and the compiled plan |
-| [`include/kernels.h`](include/kernels.h) | State-vector kernels (OpenMP) |
+| [`include/kernels.h`](include/kernels.h) | State-vector kernels (OpenMP), scalar/SIMD backend selection |
+| [`include/kernels_internal.h`](include/kernels_internal.h) | Definitions shared by the scalar and SIMD kernels (internal) |
 | [`include/circuit_diagram.h`](include/circuit_diagram.h) | Text, PDF, and LaTeX diagrams |
 | [`include/matrix.h`](include/matrix.h), [`include/common.h`](include/common.h) | Dense complex matrices, Hermitian eigensolver, helpers |
 | `src/quantum/` | Library implementation |
 | `src/main.cc` | Basic demo |
 | `src/advanced_demo/main.cc` | Grover's search and quantum phase estimation |
+| `src/benchmark/main.cc` | Kernel and circuit benchmarks |
 | `src/tests/main.cc` | Test suite |
 
 The Makefile builds one executable per directory containing a `main.cc`
@@ -172,22 +187,32 @@ and links every other `.cc` file into all of them.
 
 ## Performance
 
-Measured on an Intel Core i5-9500 (6 cores, AVX2), release build, for a
-24-qubit circuit of 470 gates (random rotations and CNOT ladders):
+Measured with `build/release/bin/benchmark` on an Intel Core i5-9500 (6
+cores, AVX2), for a 24-qubit circuit of 470 gates (10 rounds of random
+rotations on every qubit, each followed by a CNOT ladder):
 
-| Configuration | Time |
-|---|---|
-| No fusion, 1 thread | 34.9 s |
-| No fusion, 6 threads | 22.9 s |
-| Default (cost-model fusion), 1 thread | 17.9 s |
-| **Default, 6 threads** | **4.3 s** |
+| Configuration | Scalar kernels | SIMD kernels |
+|---|---|---|
+| No fusion, 1 thread | 30.6 s | 23.4 s |
+| No fusion, 6 threads | 20.4 s | 20.5 s |
+| Cost-model fusion, 1 thread | 20.0 s | 9.5 s |
+| **Default (fusion, 6 threads)** | 6.8 s | **5.5 s** |
 
-That is about 0.54 ns per amplitude per gate. Memory doubles with each
-qubit: 2ⁿ amplitudes × 16 bytes, so 24 qubits use 256 MiB and the built-in
-limit of 28 qubits uses 4 GiB. With several threads, 1- and 2-qubit gates
-are limited by memory bandwidth rather than arithmetic, which is why fusing
-gates into fewer passes is the biggest speedup. Set `OMP_NUM_THREADS` to
-control the thread count.
+The default is about 0.70 ns per amplitude per gate. The advanced demo
+runs in 22 s, down from 33 s with the scalar kernels alone.
+
+On one thread the SIMD kernels are about 2× faster for 3- to 6-qubit
+blocks, so the cost model fuses more (115 passes instead of 146). With all
+threads, every kernel up to 4 qubits takes about the same time, about 40 ms
+for 2²⁴ amplitudes: memory bandwidth limits it, not arithmetic. There, the
+gain comes from cheaper large blocks: a 5-qubit SIMD pass costs about 1.5×
+a 1-qubit pass (2.6× with scalar kernels), so fusing up to 5 qubits pays off
+(103 passes instead of 128). Fusing fewer, larger blocks is still the
+biggest speedup.
+
+Memory doubles with each qubit: 2ⁿ amplitudes × 16 bytes, so 24 qubits use
+256 MiB and the built-in limit of 28 qubits uses 4 GiB. Set
+`OMP_NUM_THREADS` to control the thread count.
 
 ## Tests
 
@@ -195,17 +220,26 @@ control the thread count.
 make tests && ./build/debug/bin/tests
 ```
 
-153 checks across 17 test cases, including:
+216 checks across 18 test cases in a release build, including:
 
 - kernels against brute-force full 2ⁿ × 2ⁿ matrices, with qubits in any
-  order
+  order, for both the scalar and SIMD kernels
+- SIMD kernels against scalar ones on a 16-qubit state (multithreaded),
+  for every kernel layout and the reductions
 - compiled plans against gate-by-gate execution on random circuits, across
   fusion settings
 - gate identities, the eigensolver, observables, and measurement statistics
 - pause semantics, reproducibility with a fixed seed, and the diagram
   writers
 
-The exit code is nonzero if any check fails.
+The exit code is nonzero if any check fails. The debug build has no SIMD
+kernels (it does not use `-march=native`), so it skips the SIMD checks and
+runs 159. To run the SIMD kernels under the sanitizers as well:
+
+```sh
+CXXFLAGS=-march=native make MODE=debug BUILD_DIR=build/debug-simd tests
+./build/debug-simd/bin/tests
+```
 
 ## Advanced demo
 

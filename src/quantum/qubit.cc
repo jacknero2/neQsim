@@ -4,6 +4,8 @@
 #include <cmath>
 #include <utility>
 
+#include "kernels.h"
+
 namespace quantum {
 
 namespace {
@@ -129,11 +131,7 @@ double QuantumState::Probability(std::size_t basis_index) const {
 }
 
 std::vector<double> QuantumState::Probabilities() const {
-  std::vector<double> probabilities(dimension());
-  for (std::size_t i = 0; i < dimension(); ++i) {
-    probabilities[i] = std::norm(amplitudes_[i]);
-  }
-  return probabilities;
+  return SquaredMagnitudes(amplitudes_);
 }
 
 double QuantumState::ProbabilityOfOne(int qubit) const {
@@ -168,11 +166,7 @@ QuantumState QuantumState::Tensor(const Qubit& other) const {
 }
 
 double QuantumState::Norm() const {
-  double sum_of_squares = 0.0;
-  for (const Complex& amplitude : amplitudes_) {
-    sum_of_squares += std::norm(amplitude);
-  }
-  return std::sqrt(sum_of_squares);
+  return std::sqrt(SquaredNorm(amplitudes_));
 }
 
 void QuantumState::Normalize() {

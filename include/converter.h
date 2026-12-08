@@ -23,8 +23,8 @@
 // The full 2^n x 2^n operator is never built; each step is a small
 // 2^k x 2^k matrix applied through kernels.h.
 
-#ifndef FINAL_PROJECT_CONVERTER_H_
-#define FINAL_PROJECT_CONVERTER_H_
+#ifndef NEQSIM_CONVERTER_H_
+#define NEQSIM_CONVERTER_H_
 
 #include <memory>
 #include <string>
@@ -42,13 +42,17 @@ struct ConverterOptions {
   bool fuse_gates = true;
 
   // Largest qubit count a fused block may reach. A single gate larger
-  // than this still runs, just unfused.
-  int maximum_fused_qubits = 4;
+  // than this still runs, just unfused. The cost model decides whether
+  // blocks this large pay off: with the SIMD kernels on several threads
+  // they do; with the scalar kernels they rarely do.
+  int maximum_fused_qubits = 5;
 
   // Fuse only when one pass of the fused block is estimated to cost less
   // than applying its parts separately. The estimate uses measured kernel
   // costs for serial or multithreaded execution, whichever will run (on
-  // several threads, memory bandwidth dominates and bigger blocks win).
+  // several threads, memory bandwidth dominates and bigger blocks win),
+  // and for the kernel backend active when Compile() runs (the SIMD kernels
+  // make bigger blocks cheaper still).
   // When false, every fusion within maximum_fused_qubits is taken.
   bool cost_based_fusion = true;
 
@@ -135,4 +139,4 @@ class Converter {
 
 }  // namespace quantum
 
-#endif  // FINAL_PROJECT_CONVERTER_H_
+#endif  // NEQSIM_CONVERTER_H_

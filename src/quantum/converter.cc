@@ -67,17 +67,33 @@ bool Overlaps(const std::vector<int>& left, const std::vector<int>& right) {
 
 // Relative cost of one pass of each kernel over the state vector,
 // normalized to a 1-qubit gate. Measured with the release build on 2^24
-// amplitudes. With several threads, 1- and 2-qubit kernels are limited by
-// memory bandwidth, so larger blocks become relatively cheaper.
+// amplitudes (build/release/bin/benchmark). With several threads, small
+// kernels are limited by memory bandwidth, so larger blocks become
+// relatively cheaper; the SIMD kernels shrink the arithmetic further, so
+// they favor larger blocks still.
 struct KernelCosts {
-  double dense[5];     // Indexed by qubit count 1..4 (index 0 unused).
-  double diagonal[5];  // Same, for the diagonal kernel.
-  double beyond_four;  // Growth factor per qubit past 4.
+  double dense[6];     // Indexed by qubit count 1..5 (index 0 unused).
+  double diagonal[6];  // Same, for the diagonal kernel.
+  double beyond_five;  // Growth factor per qubit past 5.
 };
-constexpr KernelCosts kSerialCosts = {
-    {0.0, 1.0, 1.8, 4.2, 7.6}, {0.0, 1.05, 1.2, 1.35, 1.5}, 2.0};
-constexpr KernelCosts kParallelCosts = {
-    {0.0, 1.0, 1.0, 1.3, 2.1}, {0.0, 1.0, 1.0, 1.05, 1.1}, 2.0};
+constexpr KernelCosts kScalarSerialCosts = {
+    {0.0, 1.0, 1.8, 4.2, 7.6, 15.2}, {0.0, 1.05, 1.2, 1.35, 1.5, 3.0}, 2.0};
+constexpr KernelCosts kScalarParallelCosts = {
+    {0.0, 1.0, 1.0, 1.3, 2.1, 4.2}, {0.0, 1.0, 1.0, 1.05, 1.1, 2.2}, 2.0};
+constexpr KernelCosts kSimdSerialCosts = {
+    {0.0, 1.0, 1.3, 1.85, 3.3, 6.0}, {0.0, 0.95, 0.95, 0.95, 0.95, 0.95},
+    2.1};
+constexpr KernelCosts kSimdParallelCosts = {
+    {0.0, 1.0, 1.07, 1.17, 1.35, 1.55}, {0.0, 0.95, 0.95, 0.95, 0.95, 0.95},
+    1.8};
+
+// The cost table for the active kernel backend and thread mode.
+const KernelCosts& CostsFor(bool parallel) {
+  if (ActiveKernelBackend() == KernelBackend::kSimd) {
+    return parallel ? kSimdParallelCosts : kSimdSerialCosts;
+  }
+  return parallel ? kScalarParallelCosts : kScalarSerialCosts;
+}
 
 // Estimated cost of applying `matrix` once, as a multiple of one 1-qubit
 // gate pass.
@@ -85,8 +101,8 @@ double EstimatedCost(const Matrix& matrix, const KernelCosts& costs) {
   const int qubits = Log2(matrix.rows());
   const bool is_diagonal = matrix.IsDiagonal(kStructureTolerance);
   const double* table = is_diagonal ? costs.diagonal : costs.dense;
-  if (qubits <= 4) return table[qubits];
-  return table[4] * std::pow(costs.beyond_four, qubits - 4);
+  if (qubits <= 5) return table[qubits];
+  return table[5] * std::pow(costs.beyond_five, qubits - 5);
 }
 
 // True if kernels on an n-qubit state will run on several threads.
@@ -198,9 +214,7 @@ CompiledCircuit Converter::Compile(
 
   std::vector<PendingBlock> open_blocks;  // Disjoint qubit sets.
 
-  const KernelCosts& costs = UsesParallelKernels(number_of_qubits)
-                                 ? kParallelCosts
-                                 : kSerialCosts;
+  const KernelCosts& costs = CostsFor(UsesParallelKernels(number_of_qubits));
   auto cost_of = [&costs](const Matrix& matrix) {
     return EstimatedCost(matrix, costs);
   };

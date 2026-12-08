@@ -22,8 +22,8 @@
 // Qubit ordering: qubit 0 is the leftmost (most significant) factor of the
 // tensor product, so basis state |q0 q1 ... q(n-1)>.
 
-#ifndef FINAL_PROJECT_QUANTUM_SIMULATOR_H_
-#define FINAL_PROJECT_QUANTUM_SIMULATOR_H_
+#ifndef NEQSIM_QUANTUM_SIMULATOR_H_
+#define NEQSIM_QUANTUM_SIMULATOR_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -228,4 +228,4 @@ class QuantumSimulator {
 
 }  // namespace quantum
 
-#endif  // FINAL_PROJECT_QUANTUM_SIMULATOR_H_
+#endif  // NEQSIM_QUANTUM_SIMULATOR_H_

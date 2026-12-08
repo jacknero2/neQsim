@@ -11,8 +11,8 @@
 //
 // Qubit 0 is the leftmost tensor factor (most significant bit of the index).
 
-#ifndef FINAL_PROJECT_QUBIT_H_
-#define FINAL_PROJECT_QUBIT_H_
+#ifndef NEQSIM_QUBIT_H_
+#define NEQSIM_QUBIT_H_
 
 #include <array>
 #include <cstddef>
@@ -162,4 +162,4 @@ inline constexpr int kMaximumNumberOfQubits = 28;
 
 }  // namespace quantum
 
-#endif  // FINAL_PROJECT_QUBIT_H_
+#endif  // NEQSIM_QUBIT_H_

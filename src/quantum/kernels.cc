@@ -4,13 +4,24 @@
 #include <cstddef>
 #include <set>
 
+#include "kernels_internal.h"
+
 namespace quantum {
 
 namespace {
 
-// States at least this large are processed by all cores (OpenMP). Smaller
-// ones run serially, since thread startup would cost more than it saves.
-constexpr std::size_t kParallelThreshold = std::size_t{1} << 14;
+using internal::InsertZeroBit;
+using internal::InsertZeroBits;
+using internal::kParallelThreshold;
+using internal::QubitLayout;
+
+// Backend chosen by SetKernelBackend(); SIMD by default when compiled in.
+KernelBackend active_backend =
+    QUANTUM_SIMD_KERNELS ? KernelBackend::kSimd : KernelBackend::kScalar;
+
+#if QUANTUM_SIMD_KERNELS
+bool UseSimd() { return active_backend == KernelBackend::kSimd; }
+#endif
 
 // Complex product without the NaN/infinity recovery std::complex performs
 // (a libgcc call per multiply). Amplitudes are always finite.
@@ -18,12 +29,6 @@ inline Complex Multiply(Complex left, Complex right) {
   return {left.real() * right.real() - left.imag() * right.imag(),
           left.real() * right.imag() + left.imag() * right.real()};
 }
-
-// Validated layout of the qubits an operator acts on.
-struct QubitLayout {
-  std::vector<std::size_t> bit_values;  // 1 << position, per listed qubit.
-  std::vector<int> sorted_positions;    // Bit positions, ascending.
-};
 
 // Converts qubit indices to bit positions, aborting on bad indices.
 QubitLayout MakeLayout(const std::vector<int>& qubits, std::size_t dimension,
@@ -46,23 +51,6 @@ QubitLayout MakeLayout(const std::vector<int>& qubits, std::size_t dimension,
   }
   std::sort(layout.sorted_positions.begin(), layout.sorted_positions.end());
   return layout;
-}
-
-// Inserts a zero bit at `position` into `value`, shifting higher bits up.
-inline std::size_t InsertZeroBit(std::size_t value, std::size_t position) {
-  const std::size_t low_mask = (std::size_t{1} << position) - 1;
-  return ((value & ~low_mask) << 1) | (value & low_mask);
-}
-
-// Spreads `counter` over the bit positions NOT in `sorted_positions`,
-// leaving zeros at the operator's positions. Enumerating counter from 0 to
-// 2^(n-k) - 1 visits the base index of every amplitude group exactly once.
-inline std::size_t InsertZeroBits(std::size_t counter,
-                                  const std::vector<int>& sorted_positions) {
-  for (int position : sorted_positions) {
-    counter = InsertZeroBit(counter, static_cast<std::size_t>(position));
-  }
-  return counter;
 }
 
 // 1-qubit gate: each amplitude pair (i, i | bit) is mixed by the 2x2
@@ -164,7 +152,75 @@ void ApplyGeneral(const Matrix& matrix, const QubitLayout& layout,
   }
 }
 
+// Multiplies each amplitude by the phase its operator-local index selects.
+void ScalarApplyDiagonal(const std::vector<Complex>& diagonal,
+                         const QubitLayout& layout, StateVector* amplitudes) {
+  Complex* data = amplitudes->data();
+  const std::size_t size = amplitudes->size();
+  const std::size_t* bit_values = layout.bit_values.data();
+  const std::size_t qubit_count = layout.bit_values.size();
+  const Complex* phases = diagonal.data();
+
+#pragma omp parallel for schedule(static) if (size >= kParallelThreshold)
+  for (std::size_t i = 0; i < size; ++i) {
+    // Read this amplitude's operator-local index from the listed bits.
+    std::size_t local_index = 0;
+    for (std::size_t j = 0; j < qubit_count; ++j) {
+      local_index = (local_index << 1) | ((i & bit_values[j]) ? 1U : 0U);
+    }
+    data[i] = Multiply(data[i], phases[local_index]);
+  }
+}
+
+Complex ScalarInnerProduct(const StateVector& left, const StateVector& right) {
+  const std::size_t size = left.size();
+  double real_sum = 0.0;
+  double imaginary_sum = 0.0;
+#pragma omp parallel for schedule(static) if (size >= kParallelThreshold) \
+    reduction(+ : real_sum, imaginary_sum)
+  for (std::size_t i = 0; i < size; ++i) {
+    const Complex term = Multiply(std::conj(left[i]), right[i]);
+    real_sum += term.real();
+    imaginary_sum += term.imag();
+  }
+  return {real_sum, imaginary_sum};
+}
+
+double ScalarSquaredNorm(const StateVector& amplitudes) {
+  const std::size_t size = amplitudes.size();
+  double sum = 0.0;
+#pragma omp parallel for schedule(static) if (size >= kParallelThreshold) \
+    reduction(+ : sum)
+  for (std::size_t i = 0; i < size; ++i) sum += std::norm(amplitudes[i]);
+  return sum;
+}
+
+std::vector<double> ScalarSquaredMagnitudes(const StateVector& amplitudes) {
+  const std::size_t size = amplitudes.size();
+  std::vector<double> magnitudes(size);
+#pragma omp parallel for schedule(static) if (size >= kParallelThreshold)
+  for (std::size_t i = 0; i < size; ++i) {
+    magnitudes[i] = std::norm(amplitudes[i]);
+  }
+  return magnitudes;
+}
+
 }  // namespace
+
+bool SimdKernelsAvailable() { return QUANTUM_SIMD_KERNELS != 0; }
+
+void SetKernelBackend(KernelBackend backend) {
+  QUANTUM_CHECK(backend != KernelBackend::kSimd || SimdKernelsAvailable(),
+                "This build has no SIMD kernels (it needs AVX2 and FMA; "
+                "build with MODE=release)");
+  active_backend = backend;
+}
+
+KernelBackend ActiveKernelBackend() { return active_backend; }
+
+const char* KernelBackendName(KernelBackend backend) {
+  return backend == KernelBackend::kSimd ? "simd" : "scalar";
+}
 
 void ApplyMatrix(const Matrix& matrix, const std::vector<int>& qubits,
                  QuantumState* state) {
@@ -172,6 +228,12 @@ void ApplyMatrix(const Matrix& matrix, const std::vector<int>& qubits,
   const QubitLayout layout =
       MakeLayout(qubits, matrix.rows(), state->number_of_qubits());
   StateVector* amplitudes = &state->mutable_amplitudes();
+#if QUANTUM_SIMD_KERNELS
+  if (UseSimd()) {
+    internal::SimdApplyMatrix(matrix, layout, amplitudes);
+    return;
+  }
+#endif
   switch (qubits.size()) {
     case 1:
       ApplyOneQubit(matrix, layout, amplitudes);
@@ -188,37 +250,37 @@ void ApplyDiagonal(const std::vector<Complex>& diagonal,
                    const std::vector<int>& qubits, QuantumState* state) {
   const QubitLayout layout =
       MakeLayout(qubits, diagonal.size(), state->number_of_qubits());
-  Complex* data = state->mutable_amplitudes().data();
-  const std::size_t size = state->dimension();
-  const std::size_t* bit_values = layout.bit_values.data();
-  const std::size_t qubit_count = layout.bit_values.size();
-  const Complex* phases = diagonal.data();
-
-#pragma omp parallel for schedule(static) if (size >= kParallelThreshold)
-  for (std::size_t i = 0; i < size; ++i) {
-    // Read this amplitude's operator-local index from the listed bits.
-    std::size_t local_index = 0;
-    for (std::size_t j = 0; j < qubit_count; ++j) {
-      local_index = (local_index << 1) | ((i & bit_values[j]) ? 1U : 0U);
-    }
-    data[i] = Multiply(data[i], phases[local_index]);
+  StateVector* amplitudes = &state->mutable_amplitudes();
+#if QUANTUM_SIMD_KERNELS
+  if (UseSimd()) {
+    internal::SimdApplyDiagonal(diagonal, layout, amplitudes);
+    return;
   }
+#endif
+  ScalarApplyDiagonal(diagonal, layout, amplitudes);
 }
 
 Complex InnerProduct(const StateVector& left, const StateVector& right) {
   QUANTUM_CHECK(left.size() == right.size(),
                 "InnerProduct needs vectors of equal length");
-  const std::size_t size = left.size();
-  double real_sum = 0.0;
-  double imaginary_sum = 0.0;
-#pragma omp parallel for schedule(static) if (size >= kParallelThreshold) \
-    reduction(+ : real_sum, imaginary_sum)
-  for (std::size_t i = 0; i < size; ++i) {
-    const Complex term = Multiply(std::conj(left[i]), right[i]);
-    real_sum += term.real();
-    imaginary_sum += term.imag();
-  }
-  return {real_sum, imaginary_sum};
+#if QUANTUM_SIMD_KERNELS
+  if (UseSimd()) return internal::SimdInnerProduct(left, right);
+#endif
+  return ScalarInnerProduct(left, right);
+}
+
+double SquaredNorm(const StateVector& amplitudes) {
+#if QUANTUM_SIMD_KERNELS
+  if (UseSimd()) return internal::SimdSquaredNorm(amplitudes);
+#endif
+  return ScalarSquaredNorm(amplitudes);
+}
+
+std::vector<double> SquaredMagnitudes(const StateVector& amplitudes) {
+#if QUANTUM_SIMD_KERNELS
+  if (UseSimd()) return internal::SimdSquaredMagnitudes(amplitudes);
+#endif
+  return ScalarSquaredMagnitudes(amplitudes);
 }
 
 }  // namespace quantum

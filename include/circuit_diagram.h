@@ -13,8 +13,8 @@
 // emits PDF 1.4 drawing commands directly, using the built-in Times-Roman
 // and Symbol fonts. A quantikz LaTeX export is also available.
 
-#ifndef FINAL_PROJECT_CIRCUIT_DIAGRAM_H_
-#define FINAL_PROJECT_CIRCUIT_DIAGRAM_H_
+#ifndef NEQSIM_CIRCUIT_DIAGRAM_H_
+#define NEQSIM_CIRCUIT_DIAGRAM_H_
 
 #include <memory>
 #include <string>
@@ -103,4 +103,4 @@ class CircuitDiagram {
 
 }  // namespace quantum
 
-#endif  // FINAL_PROJECT_CIRCUIT_DIAGRAM_H_
+#endif  // NEQSIM_CIRCUIT_DIAGRAM_H_

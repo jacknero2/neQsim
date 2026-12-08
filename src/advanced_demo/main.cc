@@ -1,5 +1,5 @@
 // Advanced demonstrations: Grover's search and quantum phase estimation at
-// a scale where the simulator does real work (about 30 seconds in the
+// a scale where the simulator does real work (about 20 seconds in the
 // release build on a 6-core desktop).
 //
 // Both algorithms are built entirely from the public API. Grover's

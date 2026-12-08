@@ -14,8 +14,8 @@
 // Qubit order within a gate: controls first, then targets. The matrix acts
 // on those qubits with the first listed qubit as the most significant bit.
 
-#ifndef FINAL_PROJECT_GATES_H_
-#define FINAL_PROJECT_GATES_H_
+#ifndef NEQSIM_GATES_H_
+#define NEQSIM_GATES_H_
 
 #include <memory>
 #include <string>
@@ -165,4 +165,4 @@ std::string FormatAngle(double angle);
 
 }  // namespace quantum
 
-#endif  // FINAL_PROJECT_GATES_H_
+#endif  // NEQSIM_GATES_H_
