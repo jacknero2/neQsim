@@ -7,13 +7,13 @@
 // O(2^n) per term: a Pauli string maps each basis state to one other basis
 // state times a phase, so no matrix is ever formed.
 
-#ifndef NEQSIM_PAULI_SUM_H_
-#define NEQSIM_PAULI_SUM_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_PAULI_SUM_H_
+#define NEQSIM_SIMULATOR_BACKEND_PAULI_SUM_H_
 
 #include <string>
 #include <vector>
 
-#include "qubit.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -51,4 +51,4 @@ class PauliSum {
 
 }  // namespace quantum
 
-#endif  // NEQSIM_PAULI_SUM_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_PAULI_SUM_H_

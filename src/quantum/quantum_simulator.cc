@@ -1,4 +1,4 @@
-#include "quantum_simulator.h"
+#include "simulator_backend/quantum_simulator.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,8 +7,8 @@
 #include <set>
 #include <utility>
 
-#include "circuit_diagram.h"
-#include "kernels.h"
+#include "simulator_backend/circuit_diagram.h"
+#include "simulator_backend/kernels.h"
 
 namespace quantum {
 

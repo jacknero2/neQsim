@@ -23,16 +23,16 @@
 // The full 2^n x 2^n operator is never built; each step is a small
 // 2^k x 2^k matrix applied through kernels.h.
 
-#ifndef NEQSIM_CONVERTER_H_
-#define NEQSIM_CONVERTER_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_CONVERTER_H_
+#define NEQSIM_SIMULATOR_BACKEND_CONVERTER_H_
 
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "gates.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -139,4 +139,4 @@ class Converter {
 
 }  // namespace quantum
 
-#endif  // NEQSIM_CONVERTER_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_CONVERTER_H_

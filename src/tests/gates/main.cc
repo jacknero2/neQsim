@@ -6,12 +6,12 @@
 
 #include <complex>
 
-#include "common.h"
-#include "converter.h"
-#include "gates.h"
-#include "matrix.h"
-#include "observable.h"
-#include "qubit.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/qubit.h"
 #include "testing/test_framework.h"
 
 namespace quantum {

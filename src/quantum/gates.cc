@@ -1,11 +1,11 @@
-#include "gates.h"
+#include "simulator_backend/gates.h"
 
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
 
-#include "observable.h"
+#include "simulator_backend/observable.h"
 
 namespace quantum {
 

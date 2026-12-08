@@ -12,8 +12,8 @@
 //   ExpectationValue  computes <psi|O|psi> without disturbing the state.
 // Both produce a MeasurementResult that the simulator records.
 
-#ifndef NEQSIM_OBSERVABLE_H_
-#define NEQSIM_OBSERVABLE_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_OBSERVABLE_H_
+#define NEQSIM_SIMULATOR_BACKEND_OBSERVABLE_H_
 
 #include <memory>
 #include <optional>
@@ -21,9 +21,9 @@
 #include <string>
 #include <vector>
 
-#include "gates.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -158,4 +158,4 @@ class ExpectationValue : public Operation {
 
 }  // namespace quantum
 
-#endif  // NEQSIM_OBSERVABLE_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_OBSERVABLE_H_

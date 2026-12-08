@@ -7,8 +7,8 @@
 #include <random>
 #include <set>
 
-#include "common.h"
-#include "kernels.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/kernels.h"
 
 namespace neqsim {
 

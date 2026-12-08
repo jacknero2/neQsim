@@ -2,14 +2,14 @@
 // SIMD kernels (kernels_simd.cc). Not part of the public API: include
 // kernels.h instead.
 
-#ifndef NEQSIM_KERNELS_INTERNAL_H_
-#define NEQSIM_KERNELS_INTERNAL_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_KERNELS_INTERNAL_H_
+#define NEQSIM_SIMULATOR_BACKEND_KERNELS_INTERNAL_H_
 
 #include <cstddef>
 #include <vector>
 
-#include "common.h"
-#include "matrix.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/matrix.h"
 
 // The SIMD kernels need AVX2 and FMA. Release builds use -march=native, so
 // they get them on any CPU that has them; debug builds do not, and use the
@@ -65,4 +65,4 @@ std::vector<double> SimdSquaredMagnitudes(const StateVector& amplitudes);
 
 }  // namespace quantum::internal
 
-#endif  // NEQSIM_KERNELS_INTERNAL_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_KERNELS_INTERNAL_H_

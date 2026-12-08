@@ -14,11 +14,11 @@
 #include <utility>
 #include <vector>
 
-#include "annealing.h"
+#include "simulator_backend/annealing.h"
 #include "app/builder.h"
 #include "app/experiment.h"
-#include "observable.h"
-#include "qubit.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/qubit.h"
 
 namespace neqsim {
 

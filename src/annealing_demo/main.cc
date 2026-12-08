@@ -25,10 +25,10 @@
 #include <utility>
 #include <vector>
 
-#include "annealing.h"
-#include "kernels.h"
-#include "matrix.h"
-#include "quantum_simulator.h"
+#include "simulator_backend/annealing.h"
+#include "simulator_backend/kernels.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/quantum_simulator.h"
 
 namespace {
 

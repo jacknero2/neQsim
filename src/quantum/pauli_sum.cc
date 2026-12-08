@@ -1,4 +1,4 @@
-#include "pauli_sum.h"
+#include "simulator_backend/pauli_sum.h"
 
 #include <algorithm>
 #include <bit>
@@ -8,7 +8,7 @@
 #include <set>
 #include <sstream>
 
-#include "common.h"
+#include "simulator_backend/common.h"
 
 namespace quantum {
 

@@ -14,9 +14,9 @@
 #endif
 
 #include "app/platform.h"
-#include "converter.h"
-#include "gates.h"
-#include "kernels.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/kernels.h"
 
 namespace neqsim {
 

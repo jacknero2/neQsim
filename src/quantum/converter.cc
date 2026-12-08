@@ -1,4 +1,4 @@
-#include "converter.h"
+#include "simulator_backend/converter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <omp.h>
 #endif
 
-#include "kernels.h"
+#include "simulator_backend/kernels.h"
 
 namespace quantum {
 

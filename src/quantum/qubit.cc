@@ -1,10 +1,10 @@
-#include "qubit.h"
+#include "simulator_backend/qubit.h"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
-#include "kernels.h"
+#include "simulator_backend/kernels.h"
 
 namespace quantum {
 

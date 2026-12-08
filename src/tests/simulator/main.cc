@@ -9,12 +9,12 @@
 #include <cstdint>
 #include <vector>
 
-#include "common.h"
-#include "gates.h"
-#include "matrix.h"
-#include "observable.h"
-#include "quantum_simulator.h"
-#include "qubit.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/quantum_simulator.h"
+#include "simulator_backend/qubit.h"
 #include "testing/test_framework.h"
 
 namespace quantum {

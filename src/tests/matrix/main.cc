@@ -11,9 +11,9 @@
 #include <string>
 #include <vector>
 
-#include "common.h"
-#include "gates.h"
-#include "matrix.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
 #include "testing/test_framework.h"
 
 namespace quantum {

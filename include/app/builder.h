@@ -13,10 +13,10 @@
 #include <utility>
 #include <vector>
 
-#include "annealing.h"
+#include "simulator_backend/annealing.h"
 #include "app/experiment.h"
-#include "pauli_sum.h"
-#include "quantum_simulator.h"
+#include "simulator_backend/pauli_sum.h"
+#include "simulator_backend/quantum_simulator.h"
 
 namespace neqsim {
 

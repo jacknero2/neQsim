@@ -1,8 +1,8 @@
 // Shared definitions used throughout the quantum library: numeric types,
 // constants, error checking, and small formatting helpers.
 
-#ifndef NEQSIM_COMMON_H_
-#define NEQSIM_COMMON_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_COMMON_H_
+#define NEQSIM_SIMULATOR_BACKEND_COMMON_H_
 
 #include <complex>
 #include <cstddef>
@@ -83,4 +83,4 @@ std::string FormatKet(std::size_t basis_index, int number_of_qubits);
 
 }  // namespace quantum
 
-#endif  // NEQSIM_COMMON_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_COMMON_H_

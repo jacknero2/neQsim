@@ -18,7 +18,7 @@
 // (ApplyDenseAcrossGroups). If it does, a group's own amplitudes pair up
 // in memory, and each register holds one such pair (ApplyDenseWithinGroup).
 
-#include "kernels_internal.h"
+#include "simulator_backend/kernels_internal.h"
 
 #if QUANTUM_SIMD_KERNELS
 

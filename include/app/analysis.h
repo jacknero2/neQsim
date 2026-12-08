@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "annealing.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/annealing.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace neqsim {
 

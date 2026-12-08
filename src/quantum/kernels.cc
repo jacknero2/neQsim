@@ -1,10 +1,10 @@
-#include "kernels.h"
+#include "simulator_backend/kernels.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <set>
 
-#include "kernels_internal.h"
+#include "simulator_backend/kernels_internal.h"
 
 namespace quantum {
 

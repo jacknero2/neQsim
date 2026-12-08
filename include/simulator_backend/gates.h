@@ -14,15 +14,15 @@
 // Qubit order within a gate: controls first, then targets. The matrix acts
 // on those qubits with the first listed qubit as the most significant bit.
 
-#ifndef NEQSIM_GATES_H_
-#define NEQSIM_GATES_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_GATES_H_
+#define NEQSIM_SIMULATOR_BACKEND_GATES_H_
 
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "matrix.h"
+#include "simulator_backend/matrix.h"
 
 namespace quantum {
 
@@ -168,4 +168,4 @@ std::string FormatAngle(double angle);
 
 }  // namespace quantum
 
-#endif  // NEQSIM_GATES_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_GATES_H_

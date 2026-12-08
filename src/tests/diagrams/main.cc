@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "circuit_diagram.h"
-#include "gates.h"
-#include "observable.h"
+#include "simulator_backend/circuit_diagram.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/observable.h"
 #include "testing/test_framework.h"
 
 namespace quantum {

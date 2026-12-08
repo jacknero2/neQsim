@@ -31,8 +31,8 @@
 // (1 - z_i) / 2. Basis indices follow the simulator (qubit 0 is the most
 // significant bit).
 
-#ifndef NEQSIM_ANNEALING_H_
-#define NEQSIM_ANNEALING_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_ANNEALING_H_
+#define NEQSIM_SIMULATOR_BACKEND_ANNEALING_H_
 
 #include <cstddef>
 #include <functional>
@@ -40,9 +40,9 @@
 #include <string>
 #include <vector>
 
-#include "observable.h"
-#include "quantum_simulator.h"
-#include "qubit.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/quantum_simulator.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -200,4 +200,4 @@ AnnealingResult Anneal(const IsingProblem& problem,
 
 }  // namespace quantum
 
-#endif  // NEQSIM_ANNEALING_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_ANNEALING_H_

@@ -8,14 +8,14 @@
 // backend is compiled in when the compiler targets a CPU with AVX2 and FMA
 // (release builds use -march=native) and is then the default.
 
-#ifndef NEQSIM_KERNELS_H_
-#define NEQSIM_KERNELS_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_KERNELS_H_
+#define NEQSIM_SIMULATOR_BACKEND_KERNELS_H_
 
 #include <vector>
 
-#include "common.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -64,4 +64,4 @@ std::vector<double> SquaredMagnitudes(const StateVector& amplitudes);
 
 }  // namespace quantum
 
-#endif  // NEQSIM_KERNELS_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_KERNELS_H_

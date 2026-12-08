@@ -8,8 +8,8 @@
 #include <random>
 #include <vector>
 
-#include "observable.h"
-#include "qubit.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/qubit.h"
 #include "testing/test_framework.h"
 
 namespace quantum {

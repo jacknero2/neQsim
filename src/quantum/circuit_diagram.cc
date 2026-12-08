@@ -1,4 +1,4 @@
-#include "circuit_diagram.h"
+#include "simulator_backend/circuit_diagram.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -6,7 +6,7 @@
 #include <iostream>
 #include <sstream>
 
-#include "observable.h"
+#include "simulator_backend/observable.h"
 
 namespace quantum {
 

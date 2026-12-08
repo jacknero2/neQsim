@@ -11,8 +11,8 @@
 
 #include "app/analysis.h"
 #include "app/estimate.h"
-#include "converter.h"
-#include "kernels.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/kernels.h"
 
 namespace neqsim {
 

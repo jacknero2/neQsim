@@ -9,13 +9,13 @@
 #include <string>
 #include <vector>
 
-#include "annealing.h"
-#include "gates.h"
-#include "kernels.h"
-#include "observable.h"
-#include "pauli_sum.h"
-#include "quantum_simulator.h"
-#include "qubit.h"
+#include "simulator_backend/annealing.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/kernels.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/pauli_sum.h"
+#include "simulator_backend/quantum_simulator.h"
+#include "simulator_backend/qubit.h"
 
 namespace neqsim {
 

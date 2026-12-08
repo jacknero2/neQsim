@@ -21,11 +21,11 @@
 #include <string>
 #include <vector>
 
-#include "converter.h"
-#include "gates.h"
-#include "kernels.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/kernels.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 namespace {

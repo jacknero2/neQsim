@@ -2,15 +2,15 @@
 // operators produced by the Converter. Matrices here are tiny (2^k x 2^k for
 // a k-qubit gate); the full register is never materialized as a matrix.
 
-#ifndef NEQSIM_MATRIX_H_
-#define NEQSIM_MATRIX_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_MATRIX_H_
+#define NEQSIM_SIMULATOR_BACKEND_MATRIX_H_
 
 #include <cstddef>
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-#include "common.h"
+#include "simulator_backend/common.h"
 
 namespace quantum {
 
@@ -94,4 +94,4 @@ EigenDecomposition DiagonalizeHermitian(const Matrix& hermitian);
 
 }  // namespace quantum
 
-#endif  // NEQSIM_MATRIX_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_MATRIX_H_

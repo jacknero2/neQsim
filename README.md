@@ -56,7 +56,7 @@ PDF and LaTeX diagrams into the current directory.
 ## Example
 
 ```cpp
-#include "quantum_simulator.h"
+#include "simulator_backend/quantum_simulator.h"
 
 int main() {
   quantum::QuantumSimulator simulator(/*seed=*/42);
@@ -160,7 +160,7 @@ If a block does not touch the lowest bit, each register holds the same
 amplitude of two neighboring groups. If it does, each register holds a
 pair of amplitudes from the same group, so both cases run at full width.
 The diagonal kernel finds each amplitude's phase with one BMI2 `pext`
-instruction. `SetKernelBackend()` in [`kernels.h`](include/kernels.h)
+instruction. `SetKernelBackend()` in [`kernels.h`](include/simulator_backend/kernels.h)
 switches between the SIMD and scalar versions at runtime. The fusion cost
 model has separate measured cost tables for each version.
 
@@ -172,16 +172,16 @@ qubits are listed first, then targets.
 
 | Path | Contents |
 |---|---|
-| [`include/quantum_simulator.h`](include/quantum_simulator.h) | `QuantumSimulator`, the public API |
-| [`include/qubit.h`](include/qubit.h) | `Qubit` and `QuantumState` |
-| [`include/gates.h`](include/gates.h) | `Operation` base class, `Gate`, and the gate library |
-| [`include/observable.h`](include/observable.h) | `Observable`, `Measurement`, `ExpectationValue` |
-| [`include/converter.h`](include/converter.h) | Scheduling, fusion, and the compiled plan |
-| [`include/kernels.h`](include/kernels.h) | State-vector kernels (OpenMP), scalar/SIMD backend selection |
-| [`include/kernels_internal.h`](include/kernels_internal.h) | Definitions shared by the scalar and SIMD kernels (internal) |
-| [`include/annealing.h`](include/annealing.h) | `IsingProblem`, annealing schedules, the Trotterized annealing circuit |
-| [`include/circuit_diagram.h`](include/circuit_diagram.h) | Text, PDF, and LaTeX diagrams |
-| [`include/matrix.h`](include/matrix.h), [`include/common.h`](include/common.h) | Dense complex matrices, Hermitian eigensolver, helpers |
+| [`include/simulator_backend/quantum_simulator.h`](include/simulator_backend/quantum_simulator.h) | `QuantumSimulator`, the public API |
+| [`include/simulator_backend/qubit.h`](include/simulator_backend/qubit.h) | `Qubit` and `QuantumState` |
+| [`include/simulator_backend/gates.h`](include/simulator_backend/gates.h) | `Operation` base class, `Gate`, and the gate library |
+| [`include/simulator_backend/observable.h`](include/simulator_backend/observable.h) | `Observable`, `Measurement`, `ExpectationValue` |
+| [`include/simulator_backend/converter.h`](include/simulator_backend/converter.h) | Scheduling, fusion, and the compiled plan |
+| [`include/simulator_backend/kernels.h`](include/simulator_backend/kernels.h) | State-vector kernels (OpenMP), scalar/SIMD backend selection |
+| [`include/simulator_backend/kernels_internal.h`](include/simulator_backend/kernels_internal.h) | Definitions shared by the scalar and SIMD kernels (internal) |
+| [`include/simulator_backend/annealing.h`](include/simulator_backend/annealing.h) | `IsingProblem`, annealing schedules, the Trotterized annealing circuit |
+| [`include/simulator_backend/circuit_diagram.h`](include/simulator_backend/circuit_diagram.h) | Text, PDF, and LaTeX diagrams |
+| [`include/simulator_backend/matrix.h`](include/simulator_backend/matrix.h), [`include/simulator_backend/common.h`](include/simulator_backend/common.h) | Dense complex matrices, Hermitian eigensolver, helpers |
 | [`include/testing/test_framework.h`](include/testing/test_framework.h) | Header-only test framework and shared test helpers |
 | `src/quantum/` | Library implementation |
 | `src/neqsim_demo/main.cc` | Basic demo |
@@ -270,7 +270,7 @@ does real work, and compares every result with the analytic prediction:
 
 ## Quantum annealing
 
-[`annealing.h`](include/annealing.h) simulates quantum annealing as a gate
+[`annealing.h`](include/simulator_backend/annealing.h) simulates quantum annealing as a gate
 circuit. A problem is an Ising Hamiltonian
 H_P = Σ hᵢZᵢ + Σ JᵢⱼZᵢZⱼ (plus a constant), whose energy for each bitstring
 is the cost being minimized. The anneal starts in |+⟩ⁿ, the ground state of
@@ -288,7 +288,7 @@ decides whether the physics finds the ground state (adiabatic error), and
 M decides how faithfully the circuit follows that physics (Trotter error).
 
 ```cpp
-#include "annealing.h"
+#include "simulator_backend/annealing.h"
 
 // MaxCut on a 4-cycle; also FromQubo(), NumberPartitioning(),
 // RandomSpinGlass(), or AddField() / AddCoupling() directly.

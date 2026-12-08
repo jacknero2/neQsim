@@ -10,7 +10,7 @@
 
 #include <iostream>
 
-#include "quantum_simulator.h"
+#include "simulator_backend/quantum_simulator.h"
 
 namespace {
 

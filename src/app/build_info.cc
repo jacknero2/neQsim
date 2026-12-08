@@ -6,7 +6,7 @@
 #include <omp.h>
 #endif
 
-#include "kernels.h"
+#include "simulator_backend/kernels.h"
 
 // CMake defines these; the plain Makefile build falls back to these values.
 #ifndef NEQSIM_VERSION

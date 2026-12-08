@@ -22,8 +22,8 @@
 // Qubit ordering: qubit 0 is the leftmost (most significant) factor of the
 // tensor product, so basis state |q0 q1 ... q(n-1)>.
 
-#ifndef NEQSIM_QUANTUM_SIMULATOR_H_
-#define NEQSIM_QUANTUM_SIMULATOR_H_
+#ifndef NEQSIM_SIMULATOR_BACKEND_QUANTUM_SIMULATOR_H_
+#define NEQSIM_SIMULATOR_BACKEND_QUANTUM_SIMULATOR_H_
 
 #include <atomic>
 #include <cstddef>
@@ -35,10 +35,10 @@
 #include <string>
 #include <vector>
 
-#include "converter.h"
-#include "gates.h"
-#include "observable.h"
-#include "qubit.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/observable.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum {
 
@@ -281,4 +281,4 @@ class QuantumSimulator {
 
 }  // namespace quantum
 
-#endif  // NEQSIM_QUANTUM_SIMULATOR_H_
+#endif  // NEQSIM_SIMULATOR_BACKEND_QUANTUM_SIMULATOR_H_

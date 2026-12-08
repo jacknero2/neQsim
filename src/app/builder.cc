@@ -16,11 +16,11 @@
 #include <utility>
 #include <vector>
 
-#include "common.h"
-#include "converter.h"
-#include "gates.h"
-#include "matrix.h"
-#include "observable.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/converter.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/observable.h"
 
 namespace neqsim {
 

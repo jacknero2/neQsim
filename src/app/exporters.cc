@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "gates.h"
-#include "observable.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/observable.h"
 
 namespace neqsim {
 

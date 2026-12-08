@@ -23,10 +23,10 @@
 #include <utility>
 #include <vector>
 
-#include "common.h"
-#include "gates.h"
-#include "matrix.h"
-#include "qubit.h"
+#include "simulator_backend/common.h"
+#include "simulator_backend/gates.h"
+#include "simulator_backend/matrix.h"
+#include "simulator_backend/qubit.h"
 
 namespace quantum::testing {
 

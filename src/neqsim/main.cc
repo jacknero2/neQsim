@@ -42,7 +42,7 @@
 #include "app/run_record.h"
 #include "app/runner.h"
 #include "app/self_test.h"
-#include "common.h"
+#include "simulator_backend/common.h"
 
 namespace {
 
