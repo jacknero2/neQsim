@@ -26,7 +26,22 @@
 
 #include <bit>
 #include <cstddef>
+#include <memory>
+#include <new>
 #include <vector>
+
+// For a dispatching build, compile every function from here on for AVX2 +
+// FMA, but nothing from the headers above: their inline functions may be
+// shared with code that runs on CPUs without AVX2. MSVC needs nothing: it
+// accepts AVX2 intrinsics without /arch.
+#if defined(NEQSIM_SIMD_DISPATCH) && !defined(_MSC_VER)
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("avx2,fma"))), apply_to = function)
+#else
+#pragma GCC push_options
+#pragma GCC target("avx2,fma")
+#endif
+#endif
 
 namespace quantum::internal {
 
@@ -59,6 +74,21 @@ inline __m256d SwapParts(__m256d value) {
 struct Slot {
   __m256d value;
 };
+
+// Scratch registers on the heap, for operators too large for the stack
+// arrays, aligned for __m256d. (A std::vector<Slot> is not always: inside
+// `#pragma GCC target` code, GCC allocates it with 16-byte alignment.)
+struct AlignedSlotDeleter {
+  void operator()(Slot* slots) const {
+    ::operator delete[](slots, std::align_val_t{alignof(Slot)});
+  }
+};
+using HeapSlots = std::unique_ptr<Slot[], AlignedSlotDeleter>;
+inline HeapSlots AllocateSlots(std::size_t count) {
+  if (count == 0) return HeapSlots(nullptr);
+  return HeapSlots(static_cast<Slot*>(
+      ::operator new[](count * sizeof(Slot), std::align_val_t{alignof(Slot)})));
+}
 
 // Base index of amplitude group `counter`: InsertZeroBits, unrolled when
 // the qubit count is known at compile time.
@@ -123,9 +153,9 @@ void ApplyDenseAcrossGroups(const Matrix& matrix, const QubitLayout& layout,
     constexpr std::size_t kStackSlots = kFixedSize == 0 ? 1 : kFixedSize;
     Slot stack_inputs[kStackSlots];
     Slot stack_swapped[kStackSlots];
-    std::vector<Slot> heap_slots(kFixedSize == 0 ? 2 * size : 0);
-    Slot* inputs = kFixedSize == 0 ? heap_slots.data() : stack_inputs;
-    Slot* swapped = kFixedSize == 0 ? heap_slots.data() + size : stack_swapped;
+    const HeapSlots heap_slots = AllocateSlots(kFixedSize == 0 ? 2 * size : 0);
+    Slot* inputs = kFixedSize == 0 ? heap_slots.get() : stack_inputs;
+    Slot* swapped = kFixedSize == 0 ? heap_slots.get() + size : stack_swapped;
 
 #pragma omp for schedule(static)
     for (std::size_t group_pair = 0; group_pair < group_pairs; ++group_pair) {
@@ -225,9 +255,9 @@ void ApplyDenseWithinGroup(const Matrix& matrix, const QubitLayout& layout,
     constexpr std::size_t kStackSlots = kFixedHalf == 0 ? 1 : kFixedHalf;
     Slot stack_inputs[kStackSlots];
     Slot stack_swapped[kStackSlots];
-    std::vector<Slot> heap_slots(kFixedHalf == 0 ? 2 * half : 0);
-    Slot* inputs = kFixedHalf == 0 ? heap_slots.data() : stack_inputs;
-    Slot* swapped = kFixedHalf == 0 ? heap_slots.data() + half : stack_swapped;
+    const HeapSlots heap_slots = AllocateSlots(kFixedHalf == 0 ? 2 * half : 0);
+    Slot* inputs = kFixedHalf == 0 ? heap_slots.get() : stack_inputs;
+    Slot* swapped = kFixedHalf == 0 ? heap_slots.get() + half : stack_swapped;
 
     // Row `row` summed over all column pairs, still split across halves.
     auto row_sum = [&](std::size_t row) {
@@ -465,5 +495,13 @@ std::vector<double> SimdSquaredMagnitudes(const StateVector& amplitudes) {
 }
 
 }  // namespace quantum::internal
+
+#if defined(NEQSIM_SIMD_DISPATCH) && !defined(_MSC_VER)
+#if defined(__clang__)
+#pragma clang attribute pop
+#else
+#pragma GCC pop_options
+#endif
+#endif
 
 #endif  // QUANTUM_SIMD_KERNELS

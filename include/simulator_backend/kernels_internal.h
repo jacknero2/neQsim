@@ -11,10 +11,18 @@
 #include "simulator_backend/common.h"
 #include "simulator_backend/matrix.h"
 
-// The SIMD kernels need AVX2 and FMA. Release builds use -march=native, so
-// they get them on any CPU that has them; debug builds do not, and use the
-// scalar kernels only.
-#if defined(__AVX2__) && defined(__FMA__)
+// The SIMD kernels need AVX2 and FMA. Release builds use -march=native (or
+// the CMake option NEQSIM_CPU_TARGET), so they get them on any CPU that has
+// them; debug builds do not, and use the scalar kernels only. MSVC defines
+// __AVX2__ for /arch:AVX2 but never __FMA__, although every AVX2 CPU has FMA.
+//
+// With NEQSIM_SIMD_DISPATCH (CMake: NEQSIM_CPU_TARGET=dispatch, used for
+// installers), everything is built for any x86-64 CPU except the SIMD
+// kernels, which are compiled for AVX2 + FMA on their own and used only if
+// the CPU running the program has them (see SimdKernelsAvailable()).
+#if defined(NEQSIM_SIMD_DISPATCH)
+#define QUANTUM_SIMD_KERNELS 1
+#elif defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
 #define QUANTUM_SIMD_KERNELS 1
 #else
 #define QUANTUM_SIMD_KERNELS 0

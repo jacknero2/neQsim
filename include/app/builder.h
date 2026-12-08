@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "simulator_backend/annealing.h"
 #include "app/experiment.h"
+#include "simulator_backend/annealing.h"
 #include "simulator_backend/pauli_sum.h"
 #include "simulator_backend/quantum_simulator.h"
 
@@ -43,6 +43,9 @@ struct BuiltExperiment {
   std::unique_ptr<quantum::QuantumSimulator> simulator;
   std::vector<OperationOrigin> origins;  // One per simulator operation.
   std::vector<std::string> pause_labels;  // In circuit order.
+  // Each register's name and size, in qubit order (q[0] is qubit 0 of the
+  // first register).
+  std::vector<std::pair<std::string, int>> registers;
 
   std::optional<quantum::IsingProblem> problem;
   std::optional<quantum::AnnealingSchedule> schedule;

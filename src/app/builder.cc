@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/platform.h"
 #include "simulator_backend/common.h"
 #include "simulator_backend/converter.h"
 #include "simulator_backend/gates.h"
@@ -175,6 +176,8 @@ class Builder {
                          register_spec.location);
       }
       registers_[register_spec.name] = {total, static_cast<int>(size)};
+      built_.registers.emplace_back(register_spec.name,
+                                    static_cast<int>(size));
       total += static_cast<int>(size);
     }
     if (total > quantum::kMaximumNumberOfQubits) {
@@ -184,6 +187,17 @@ class Builder {
                        registers.front().location);
     }
     number_of_qubits_ = total;
+    // Refuse before allocating a state that cannot fit: the run itself
+    // holds about 2.5 state vectors (see EstimateCost).
+    const std::uint64_t state_bytes =
+        sizeof(quantum::Complex) * (std::uint64_t{1} << total);
+    const std::uint64_t available = AvailableMemoryBytes();
+    if (available > 0 && state_bytes > available) {
+      throw ParseError("A " + std::to_string(total) + "-qubit state needs " +
+                           FormatBytes(state_bytes) + " but only " +
+                           FormatBytes(available) + " of memory is free",
+                       registers.front().location);
+    }
 
     std::string initial = experiment_.initial_ket;
     if (initial.empty()) {

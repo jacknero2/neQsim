@@ -273,6 +273,14 @@ double Expression::EvaluateReal(const Environment& environment) const {
 long long Expression::EvaluateInteger(const Environment& environment) const {
   const double value = EvaluateReal(environment);
   const double rounded = std::round(value);
+  // Beyond this a double no longer holds every integer exactly (and the
+  // conversion to long long could overflow).
+  constexpr double kLargestExact = 9007199254740992.0;  // 2^53
+  if (std::abs(rounded) > kLargestExact) {
+    throw ParseError("'" + ToString() + "' is too large; whole numbers must "
+                     "be within ±2^53 = 9007199254740992",
+                     location_);
+  }
   if (std::abs(value - rounded) > 1e-9) {
     throw ParseError("Expected a whole number, but '" + ToString() + "' is " +
                          FormatNumber(value),

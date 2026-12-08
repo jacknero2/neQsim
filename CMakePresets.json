@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {"major": 3, "minor": 21, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Release, tuned for this machine",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release-cmake",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "NEQSIM_CPU_TARGET": "native"}
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug with sanitizers",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/debug-cmake",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "NEQSIM_SANITIZE": "ON"}
+    },
+    {
+      "name": "package",
+      "displayName": "Installers: runs on any CPU, AVX2 kernels chosen at run time",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/package",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "NEQSIM_CPU_TARGET": "dispatch",
+        "NEQSIM_BUILD_TESTS": "ON",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "12.0"
+      }
+    }
+  ],
+  "buildPresets": [
+    {"name": "release", "configurePreset": "release"},
+    {"name": "debug", "configurePreset": "debug"},
+    {"name": "package", "configurePreset": "package"}
+  ],
+  "testPresets": [
+    {"name": "release", "configurePreset": "release", "output": {"outputOnFailure": true}},
+    {"name": "debug", "configurePreset": "debug", "output": {"outputOnFailure": true}},
+    {"name": "package", "configurePreset": "package", "output": {"outputOnFailure": true}}
+  ]
+}

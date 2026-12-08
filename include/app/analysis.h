@@ -89,12 +89,17 @@ double ApproximationRatio(double expected_energy, double minimum_energy,
 struct LowSpectrum {
   std::vector<double> energies;  // Lowest eigenvalues, ascending.
   std::vector<quantum::Complex> ground_state;
+  // True when the problem has no fields: the levels are then those of the
+  // sector even under flipping every spin, the only one an anneal from
+  // |+>^n can reach.
+  bool even_sector = false;
   double Gap() const;  // energies[1] - energies[0], or 0.
 };
 
 // Lowest eigenpairs of A H_D + B H_P with H_D = -Σ X_i, by Lanczos
 // iteration with full reorthogonalization (no dense matrix). Accurate for
-// the two lowest levels; at most 16 spins.
+// the two lowest levels; at most 16 spins. For a problem without fields
+// the levels are those of the spin-flip-even sector (see even_sector).
 LowSpectrum IsingLowSpectrum(const quantum::IsingProblem& problem,
                              double driver_strength, double problem_strength);
 

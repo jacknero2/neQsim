@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=neQsim Studio
+GenericName=Quantum Simulator
+Comment=Simulate quantum circuits and quantum annealing
+Exec=neqsim-studio %f
+Icon=neqsim-studio
+Terminal=false
+Categories=Science;Physics;Qt;
+MimeType=text/x-neqsim;
+Keywords=quantum;qubit;circuit;annealing;simulator;OpenQASM;
+StartupWMClass=neqsim-studio

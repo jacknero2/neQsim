@@ -1,0 +1,5 @@
+neQsim Studio and the neqsim command-line tool
+
+Copyright (c) 2026 the neQsim authors. All rights reserved.
+
+This software was written for use within the authors' research group.

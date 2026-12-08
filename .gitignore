@@ -8,3 +8,6 @@
 # Editor and tool state
 .vscode/
 .claude/
+
+# Run records written next to experiments
+runs/

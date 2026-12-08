@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Registers .nqs experiment files, so they open in neQsim Studio. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-neqsim">
+    <sub-class-of type="text/plain"/>
+    <comment>neQsim experiment</comment>
+    <icon name="neqsim-studio"/>
+    <glob pattern="*.nqs"/>
+    <magic priority="50">
+      <match type="string" offset="0" value="neqsim "/>
+    </magic>
+  </mime-type>
+</mime-info>

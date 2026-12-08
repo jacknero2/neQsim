@@ -304,8 +304,28 @@ LowSpectrum IsingLowSpectrum(const quantum::IsingProblem& problem,
     }
   };
 
+  // Without fields, H(s) commutes with flipping every spin (Π X_i). The
+  // anneal starts in |+>^n, which is even under that flip, and never
+  // leaves the even sector; the odd sector's levels (which become
+  // degenerate with the ground state) cannot be reached, so the gap that
+  // matters is the one within the even sector. Lanczos stays in it when
+  // every vector is kept even.
+  bool even_sector = n > 0;
+  for (double field : problem.fields()) {
+    if (field != 0.0) even_sector = false;
+  }
+  const std::size_t all_flipped = dimension - 1;
+  auto symmetrize = [&](std::vector<double>* x) {
+    if (!even_sector) return;
+    for (std::size_t z = 0; z < dimension / 2; ++z) {
+      const double average = 0.5 * ((*x)[z] + (*x)[z ^ all_flipped]);
+      (*x)[z] = average;
+      (*x)[z ^ all_flipped] = average;
+    }
+  };
+  const std::size_t sector_dimension = even_sector ? dimension / 2 : dimension;
   const std::size_t iterations =
-      std::min<std::size_t>(dimension, kLanczosIterations);
+      std::min<std::size_t>(sector_dimension, kLanczosIterations);
   std::vector<std::vector<double>> basis;
   std::vector<double> alpha;
   std::vector<double> beta;
@@ -313,10 +333,9 @@ LowSpectrum IsingLowSpectrum(const quantum::IsingProblem& problem,
   std::mt19937_64 generator(7);
   std::normal_distribution<double> normal;
   double norm = 0.0;
-  for (double& value : vector) {
-    value = normal(generator);
-    norm += value * value;
-  }
+  for (double& value : vector) value = normal(generator);
+  symmetrize(&vector);
+  for (double value : vector) norm += value * value;
   for (double& value : vector) value /= std::sqrt(norm);
   std::vector<double> next(dimension);
   for (std::size_t j = 0; j < iterations; ++j) {
@@ -325,7 +344,9 @@ LowSpectrum IsingLowSpectrum(const quantum::IsingProblem& problem,
     double a = 0.0;
     for (std::size_t z = 0; z < dimension; ++z) a += vector[z] * next[z];
     alpha.push_back(a);
-    // Full reorthogonalization (twice) against every basis vector.
+    // Full reorthogonalization (twice) against every basis vector; the
+    // projection keeps rounding from leaking into the odd sector.
+    symmetrize(&next);
     for (int pass = 0; pass < 2; ++pass) {
       for (const std::vector<double>& previous : basis) {
         double overlap = 0.0;
@@ -357,6 +378,7 @@ LowSpectrum IsingLowSpectrum(const quantum::IsingProblem& problem,
   const quantum::EigenDecomposition small =
       quantum::DiagonalizeHermitian(tridiagonal);
   LowSpectrum spectrum;
+  spectrum.even_sector = even_sector;
   for (std::size_t i = 0; i < std::min<std::size_t>(m, 4); ++i) {
     spectrum.energies.push_back(small.eigenvalues[i]);
   }

@@ -66,8 +66,9 @@ using ProgressCallback =
 class QuantumSimulator {
  public:
   // Creates an empty simulator: no qubits, no operations. The random
-  // generator (initial states, measurement collapse) is seeded randomly;
-  // seed() reports the seed chosen, so the run can be reproduced.
+  // generator (initial states, measurement collapse) is seeded randomly,
+  // below 2^53; seed() reports the seed chosen, so the run can be
+  // reproduced.
   QuantumSimulator();
 
   // Same as above, but with a fixed seed for reproducible runs.

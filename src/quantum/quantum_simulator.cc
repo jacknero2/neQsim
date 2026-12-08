@@ -170,7 +170,10 @@ CircuitDiagram MakeDiagram(
 
 QuantumSimulator::QuantumSimulator() {
   std::random_device device;
-  seed_ = (static_cast<std::uint64_t>(device()) << 32) ^ device();
+  // Below 2^53, so the seed is exactly representable as a double and can
+  // be written into an experiment file or a JSON record and read back.
+  seed_ = ((static_cast<std::uint64_t>(device()) << 32) ^ device()) &
+          ((std::uint64_t{1} << 53) - 1);
   random_generator_.seed(seed_);
 }
 

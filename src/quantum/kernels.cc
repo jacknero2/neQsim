@@ -4,6 +4,11 @@
 #include <cstddef>
 #include <set>
 
+#if defined(_MSC_VER)
+#include <immintrin.h>
+#include <intrin.h>
+#endif
+
 #include "simulator_backend/kernels_internal.h"
 
 namespace quantum {
@@ -15,9 +20,9 @@ using internal::InsertZeroBits;
 using internal::kParallelThreshold;
 using internal::QubitLayout;
 
-// Backend chosen by SetKernelBackend(); SIMD by default when compiled in.
+// Backend chosen by SetKernelBackend(); SIMD by default when available.
 KernelBackend active_backend =
-    QUANTUM_SIMD_KERNELS ? KernelBackend::kSimd : KernelBackend::kScalar;
+    SimdKernelsAvailable() ? KernelBackend::kSimd : KernelBackend::kScalar;
 
 #if QUANTUM_SIMD_KERNELS
 bool UseSimd() { return active_backend == KernelBackend::kSimd; }
@@ -207,12 +212,38 @@ std::vector<double> ScalarSquaredMagnitudes(const StateVector& amplitudes) {
 
 }  // namespace
 
-bool SimdKernelsAvailable() { return QUANTUM_SIMD_KERNELS != 0; }
+bool SimdKernelsAvailable() {
+#if !QUANTUM_SIMD_KERNELS
+  return false;
+#elif !defined(NEQSIM_SIMD_DISPATCH)
+  return true;  // Built for AVX2 + FMA throughout: it cannot run without them.
+#else
+  // Dispatching build: ask the CPU (and the operating system, which must
+  // save the 256-bit registers) once.
+  static const bool available = [] {
+#if defined(_MSC_VER)
+    int registers[4];
+    __cpuid(registers, 1);
+    const bool fma = (registers[2] & (1 << 12)) != 0;
+    const bool os_saves_registers = (registers[2] & (1 << 27)) != 0;
+    const bool avx = (registers[2] & (1 << 28)) != 0;
+    if (!fma || !os_saves_registers || !avx) return false;
+    if ((_xgetbv(0) & 6) != 6) return false;
+    __cpuidex(registers, 7, 0);
+    return (registers[1] & (1 << 5)) != 0;  // AVX2.
+#else
+    __builtin_cpu_init();
+    return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#endif
+  }();
+  return available;
+#endif
+}
 
 void SetKernelBackend(KernelBackend backend) {
   QUANTUM_CHECK(backend != KernelBackend::kSimd || SimdKernelsAvailable(),
-                "This build has no SIMD kernels (it needs AVX2 and FMA; "
-                "build with MODE=release)");
+                "SIMD kernels are not available: they need a CPU with AVX2 "
+                "and FMA, and a build that includes them (MODE=release)");
   active_backend = backend;
 }
 
