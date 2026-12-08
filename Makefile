@@ -14,6 +14,7 @@
 #   make MODE=release       optimized build
 #   make <path>             build one target, e.g. `make tools/foo`
 #   make list               print discovered targets
+#   make test               build and run every program under src/tests/
 #   make clean
 
 # ---------------------------------------------------------------- config
@@ -67,7 +68,7 @@ DEPS        := $(patsubst %.o,%.d,$(call src_to_obj,$(ALL_SRCS)))
 # ----------------------------------------------------------------- rules
 MAKEFLAGS += --no-builtin-rules
 .DELETE_ON_ERROR:
-.PHONY: all clean list $(TARGETS)
+.PHONY: all clean list test $(TARGETS)
 
 all: $(BINS)
 
@@ -88,6 +89,14 @@ $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cc
 
 list:
 	@printf '%s\n' $(TARGETS)
+
+# `make test`: build and run every test program (src/tests/<area>/main.cc),
+# continuing past failures; fails if any program failed.
+TEST_BINS := $(sort $(filter $(BIN_DIR)/tests/%,$(BINS)))
+test: $(TEST_BINS)
+	@failed=0; for binary in $^; do $$binary || failed=1; done; \
+	if [ $$failed -eq 0 ]; then echo "All test programs passed."; \
+	else echo "Some test programs FAILED."; exit 1; fi
 
 clean:
 	$(RM) -r build

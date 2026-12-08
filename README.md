@@ -16,7 +16,7 @@ measurements, drawn by `GenerateCircuitDiagram()`.*
   `|−⟩`, or your own states), then gates, measurements, and expectation
   values in order.
 - **Gate library**: H, X, Y, Z, S, T, √X, RX/RY/RZ, phase, U(θ, φ, λ), CNOT,
-  CZ, CY, controlled rotations, SWAP, iSWAP, Toffoli, Fredkin, any gate with
+  CZ, CY, controlled rotations, SWAP, iSWAP, RZZ, Toffoli, Fredkin, any gate with
   extra controls, custom unitaries, and Hamiltonian evolution e^{−iHt}.
 - **Measurement**: projective measurement in the computational basis or of
   any observable (Pauli strings, Hermitian matrices, or weighted sums), plus
@@ -27,6 +27,10 @@ measurements, drawn by `GenerateCircuitDiagram()`.*
   step.
 - **Diagrams**: textbook-style circuit diagrams as terminal text, PDF (no
   external tools needed), or quantikz LaTeX.
+- **Quantum annealing**: Ising and QUBO problems (MaxCut, number
+  partitioning, spin glasses, or your own), simulated as Trotterized gate
+  circuits with any annealing schedule (see
+  [Quantum annealing](#quantum-annealing)).
 - **Performance**: gate fusion with a cost model, specialized kernels,
   OpenMP multithreading, and hand-written AVX2 + FMA kernels in release
   builds (see [Performance](#performance)).
@@ -38,10 +42,11 @@ Requirements: `g++` with C++20 and OpenMP support (GCC 11 or newer), and
 
 ```sh
 make MODE=release                        # build everything (optimized)
-./build/release/bin/final-project        # basic demo
+./build/release/bin/neqsim_demo          # basic demo
 ./build/release/bin/advanced_demo        # Grover's search + phase estimation (~22 s)
-./build/release/bin/tests                # test suite
+./build/release/bin/annealing_demo       # quantum annealing (~30 s)
 ./build/release/bin/benchmark            # kernel and circuit timings (~4 min)
+make MODE=release test                   # build and run every test program
 ```
 
 `make` alone builds the debug configuration, which adds AddressSanitizer
@@ -174,13 +179,16 @@ qubits are listed first, then targets.
 | [`include/converter.h`](include/converter.h) | Scheduling, fusion, and the compiled plan |
 | [`include/kernels.h`](include/kernels.h) | State-vector kernels (OpenMP), scalar/SIMD backend selection |
 | [`include/kernels_internal.h`](include/kernels_internal.h) | Definitions shared by the scalar and SIMD kernels (internal) |
+| [`include/annealing.h`](include/annealing.h) | `IsingProblem`, annealing schedules, the Trotterized annealing circuit |
 | [`include/circuit_diagram.h`](include/circuit_diagram.h) | Text, PDF, and LaTeX diagrams |
 | [`include/matrix.h`](include/matrix.h), [`include/common.h`](include/common.h) | Dense complex matrices, Hermitian eigensolver, helpers |
+| [`include/testing/test_framework.h`](include/testing/test_framework.h) | Header-only test framework and shared test helpers |
 | `src/quantum/` | Library implementation |
-| `src/main.cc` | Basic demo |
+| `src/neqsim_demo/main.cc` | Basic demo |
 | `src/advanced_demo/main.cc` | Grover's search and quantum phase estimation |
+| `src/annealing_demo/main.cc` | Quantum annealing demonstrations |
 | `src/benchmark/main.cc` | Kernel and circuit benchmarks |
-| `src/tests/main.cc` | Test suite |
+| `src/tests/<area>/main.cc` | One test program per area (see [Tests](#tests)) |
 
 The Makefile builds one executable per directory containing a `main.cc`
 and links every other `.cc` file into all of them.
@@ -216,29 +224,35 @@ Memory doubles with each qubit: 2ⁿ amplitudes × 16 bytes, so 24 qubits use
 
 ## Tests
 
+Each area of the library has its own test program in `src/tests/<area>/`,
+built and run separately, so you only rebuild and run what you are working
+on:
+
 ```sh
-make tests && ./build/debug/bin/tests
+make tests/kernels && ./build/debug/bin/tests/kernels   # one area
+make test                                               # every area
 ```
 
-216 checks across 18 test cases in a release build, including:
+| Program | Covers |
+|---|---|
+| `tests/matrix` | Matrix algebra, the Hermitian eigensolver, formatting helpers |
+| `tests/qubits` | Qubits, multi-qubit states, measurement statistics |
+| `tests/gates` | Gate identities, Hamiltonian evolution, RZZ |
+| `tests/kernels` | Kernels against brute-force full 2ⁿ × 2ⁿ matrices (qubits in any order); SIMD against scalar on a multithreaded 16-qubit state |
+| `tests/converter` | Compiled plans against gate-by-gate execution on random circuits, across fusion settings; pause semantics |
+| `tests/observables` | Observables, expectation values, observable measurement |
+| `tests/simulator` | Pause and resume, reproducibility with a fixed seed, custom gates |
+| `tests/diagrams` | The text, PDF, and LaTeX diagram writers |
+| `tests/annealing` | QUBO and MaxCut energies, Trotter convergence rates, Landau–Zener, the adiabatic limit, pauses |
 
-- kernels against brute-force full 2ⁿ × 2ⁿ matrices, with qubits in any
-  order, for both the scalar and SIMD kernels
-- SIMD kernels against scalar ones on a 16-qubit state (multithreaded),
-  for every kernel layout and the reductions
-- compiled plans against gate-by-gate execution on random circuits, across
-  fusion settings
-- gate identities, the eigensolver, observables, and measurement statistics
-- pause semantics, reproducibility with a fixed seed, and the diagram
-  writers
-
-The exit code is nonzero if any check fails. The debug build has no SIMD
-kernels (it does not use `-march=native`), so it skips the SIMD checks and
-runs 159. To run the SIMD kernels under the sanitizers as well:
+A release build runs 241 checks. Each program's exit code is nonzero if
+any check fails, and `make test` fails if any program does. The debug
+build has no SIMD kernels (it does not use `-march=native`), so it skips
+the SIMD checks and runs 184. To run the SIMD kernels under the sanitizers
+as well:
 
 ```sh
-CXXFLAGS=-march=native make MODE=debug BUILD_DIR=build/debug-simd tests
-./build/debug-simd/bin/tests
+CXXFLAGS=-march=native make MODE=debug BUILD_DIR=build/debug-simd test
 ```
 
 ## Advanced demo
@@ -253,6 +267,56 @@ does real work, and compares every result with the analytic prediction:
 - **Quantum phase estimation**: estimates φ = 1/3 with 24 counting qubits
   (a 25-qubit, 512 MiB state). The readout distribution matches the
   analytic formula, and the estimate is within 2 × 10⁻⁸.
+
+## Quantum annealing
+
+[`annealing.h`](include/annealing.h) simulates quantum annealing as a gate
+circuit. A problem is an Ising Hamiltonian
+H_P = Σ hᵢZᵢ + Σ JᵢⱼZᵢZⱼ (plus a constant), whose energy for each bitstring
+is the cost being minimized. The anneal starts in |+⟩ⁿ, the ground state of
+the driver H_D = −Σ Xᵢ, and turns H(s) = A(s)·H_D + B(s)·H_P from the
+driver into the problem over a total time T. If T is long compared with
+1/Δ²_min, where Δ_min is the smallest energy gap during the sweep, the
+state ends in the problem's ground state: the optimum.
+
+The continuous evolution is split into M Trotter steps of length
+Δt = T/M. Inside each step, the problem and driver terms each commute among
+themselves, so they become exact gates: RZ(2BhΔt), RZZ(2BJΔt), and
+RX(−2AΔt). Second-order splitting (the default) has error O(Δt²) at the
+same gate count as first order's O(Δt). The two errors are separate: T
+decides whether the physics finds the ground state (adiabatic error), and
+M decides how faithfully the circuit follows that physics (Trotter error).
+
+```cpp
+#include "annealing.h"
+
+// MaxCut on a 4-cycle; also FromQubo(), NumberPartitioning(),
+// RandomSpinGlass(), or AddField() / AddCoupling() directly.
+quantum::IsingProblem problem =
+    quantum::IsingProblem::MaxCut(4, {{0, 1}, {1, 2}, {2, 3}, {3, 0}});
+
+quantum::AnnealingSchedule schedule;
+schedule.total_time = 20.0;     // T
+schedule.number_of_steps = 200; // M
+// Optional: schedule.driver_strength / problem_strength = any A(s), B(s).
+
+quantum::AnnealingResult result = quantum::Anneal(problem, schedule);
+// result.ground_state_probability, expected_energy, most_likely_state, ...
+```
+
+For control over the circuit, `AddAnnealingCircuit()` appends the anneal
+to your own `QuantumSimulator` (optionally pausing every k steps), so it
+combines with other gates, pauses, diagrams, and measurements.
+`annealing_demo` shows:
+
+- **Trotter error** against exact evolution of the same steps: it falls
+  by 2× per doubling of M with first order and by 4× with second order.
+- **Landau–Zener**: one spin swept through an avoided crossing matches the
+  exact transition probability exp(−πΔ²/2v) to within 0.01.
+- **The minimum gap**: a fast anneal loses the instantaneous ground state
+  exactly where the gap is smallest, while a slow one follows it through.
+- **MaxCut on 18 vertices**: the probability of finding an optimal cut
+  rises from 0.05% at T = 1 to 92% at T = 40.
 
 ## Limitations
 

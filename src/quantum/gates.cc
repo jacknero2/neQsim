@@ -164,6 +164,13 @@ Gate Gate::Swap() {
                                     0, 0, 0, 1}));
 }
 
+Gate Gate::RotationZZ(double angle) {
+  const Complex same = std::polar(1.0, -angle / 2);      // |00>, |11>
+  const Complex different = std::polar(1.0, angle / 2);  // |01>, |10>
+  return Gate("RZZ", Matrix::Diagonal({same, different, different, same}),
+              {angle});
+}
+
 Gate Gate::ISwap() {
   const Complex i = kImaginaryUnit;
   return Gate("ISWAP", Matrix(4, 4, {1, 0, 0, 0,  //
@@ -296,6 +303,10 @@ constexpr GateEntry kGateTable[] = {
      [](const std::vector<double>&) { return Gate::Swap(); }},
     {"ISWAP", nullptr, 0,
      [](const std::vector<double>&) { return Gate::ISwap(); }},
+    {"RZZ", nullptr, 1,
+     [](const std::vector<double>& angles) {
+       return Gate::RotationZZ(angles[0]);
+     }},
     {"CCX", "TOFFOLI", 0,
      [](const std::vector<double>&) { return Gate::Toffoli(); }},
     {"CCZ", nullptr, 0,

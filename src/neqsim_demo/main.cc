@@ -1,5 +1,8 @@
 // Demonstration of the quantum circuit API.
 //
+// Build and run:  make MODE=release neqsim_demo
+//                 ./build/release/bin/neqsim_demo
+//
 // Builds a few circuits end to end: standalone qubits, a GHZ-state circuit
 // with a pause and verbose execution, and custom gates with observable
 // measurements. Circuit diagrams are written next to the executable's

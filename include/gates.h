@@ -106,6 +106,9 @@ class Gate : public Operation {
   static Gate ControlledPhase(double angle);  // Controlled-Phase(angle).
   static Gate Swap();
   static Gate ISwap();    // Swap with an i phase on |01> and |10>.
+  // e^{-i angle Z⊗Z / 2} = diag(e^{-iθ/2}, e^{iθ/2}, e^{iθ/2}, e^{-iθ/2}):
+  // the Ising coupling, equal to CNOT · (I ⊗ RZ(angle)) · CNOT.
+  static Gate RotationZZ(double angle);
   static Gate Toffoli();  // Doubly controlled X (CCX).
   static Gate Fredkin();  // Controlled swap (CSWAP).
 
