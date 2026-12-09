@@ -1,0 +1,21 @@
+NAME
+    qubit-order - how basis states and matrices are ordered
+
+DESCRIPTION
+    Qubit `q[0]` is the most significant bit. The basis state |011> has
+    `q[0]` = 0, `q[1]` = 1, `q[2]` = 1, and is index 3 of the state vector.
+    Basis states, counts and assignments are always written `q[0]` first.
+
+    Gate matrices in the Inspector are written in the basis of the gate's
+    own qubits, in the order the statement lists them, the first listed
+    being most significant; the heading over the matrix says which, as in
+    |q[2]q[0]>.
+
+    For a problem, spin *i* is qubit *i*, and Z|0> = +|0>: |0> is spin
+    up (+1), |1> spin down (−1).
+
+    This is the convention of most textbooks. Some software (Qiskit, for
+    one) writes the last qubit first.
+
+SEE ALSO
+    qubits(5), inspector(1), state(1)

@@ -1,0 +1,40 @@
+NAME
+    gate - define a gate from other gates
+
+SYNOPSIS
+    gate name qubit, ... { gate statements }
+    gate name(parameter, ...) qubit, ... { gate statements }
+
+DESCRIPTION
+    Defines a new gate as a sequence of other gates, in OpenQASM 3 syntax.
+    The parameters and qubit names are local to the definition. The body
+    may contain gate statements (built-in gates, other defined gates, with
+    modifiers) and for(5) loops; nothing else.
+
+    When the file is built, each call of the gate is multiplied out into a
+    single matrix on its qubits. The simulator applies that matrix as one
+    gate, the diagram draws it as one box labelled with its name, and the
+    Inspector shows the whole matrix.
+
+    To see the gates inside, turn on *View > Expand custom gates* (Ctrl+E)
+    or tick *Expand custom gates* above the diagram: each call is then drawn
+    as its parts inside a dashed frame labelled with its name. This changes
+    only the drawing; see circuit(1).
+
+    A definition acts on at most 10 qubits. A gate cannot use itself,
+    directly or through other gates.
+
+EXAMPLES
+    gate bell a, b { h a; cx a, b }
+    gate zz(theta) a, b { cx a, b; rz(theta) b; cx a, b }
+    # Flips the sign of |101>.
+    gate oracle a, b, c { x b; h c; ccx a, b, c; h c; x b }
+
+    circuit {
+      bell q[0], q[1]
+      zz(pi / 3) q[1], q[2]
+      inv @ bell q[0], q[1]
+    }
+
+SEE ALSO
+    unitary(5), gates(5), circuit(1)

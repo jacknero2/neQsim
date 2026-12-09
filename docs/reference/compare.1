@@ -1,0 +1,20 @@
+NAME
+    compare - saved runs side by side, and exact reruns
+
+DESCRIPTION
+    Running a saved program records the run in a `runs` folder next to
+    it (records(7)). The Compare tab lists those records, newest first;
+    the Project panel lists them too.
+
+    Select one record to see it; select two to compare them: the
+    program's fingerprint (whether the text changed), the build, the
+    seeds, and every metric side by side.
+
+    *Rerun exactly* runs a record's own copy of the program again with
+    its seeds, thread count and kernels, and compares the new run with the
+    old: on the same build every metric agrees digit for digit. *Open its
+    program* opens the record's copy of the file. *Refresh* rereads
+    the folder.
+
+SEE ALSO
+    records(7), results(1), neqsim(1)

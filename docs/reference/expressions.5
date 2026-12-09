@@ -1,0 +1,55 @@
+NAME
+    expressions - numbers, constants, operators and functions
+
+SYNOPSIS
+    3   0.5   1e-3   2im   pi   tau   e
+    a + b   a - b   a * b   a / b   a ^ b   -a   (a)
+    sin(x)  cos(x)  sqrt(x)  exp(x)  ...
+    piecewise(x, x0, y0, x1, y1, ...)
+
+DESCRIPTION
+    Anywhere a number is expected, an expression may be written instead.
+
+    Numbers are written in the usual decimal and exponent forms. The
+    constants are `pi` (also written π), `tau` (2π), `e`, and `im`, the
+    imaginary unit, so `1im` and `2 + 0.5im` are complex numbers. Complex
+    values are allowed only where they make sense, such as the entries of a
+    unitary(5).
+
+    The operators are `+ - * / ^` with the usual precedence; `^` is power
+    and groups to the right. Parentheses group.
+
+    Functions:
+
+    sin cos tan asin acos atan
+        Trigonometric functions, in radians.
+    sinh cosh tanh
+        Hyperbolic functions.
+    exp log ln sqrt pow(x, y)
+        `log` and `ln` are both the natural logarithm.
+    abs real imag conj
+        Of complex numbers too.
+    min(a, b, ...) max(a, b, ...)
+        The least and greatest of their arguments.
+    floor ceil round
+        To a whole number.
+    piecewise(x, x0, y0, x1, y1, ...)
+        Linear interpolation through the points (x0, y0), (x1, y1), ...,
+        constant beyond the first and last. Used for anneal schedules; see
+        anneal(5).
+
+    Expressions may use constants (const(5)), loop variables (for(5)) and
+    sweep variables (sweep(5)).
+
+    Where a whole number is needed (qubit indices, sizes, step counts,
+    seeds), the value must be within 10^-9 of one, and no larger than 2^53
+    in size; otherwise the expression is reported as an error.
+
+EXAMPLES
+    rz(pi / 4) q[0]
+    ry(2 * acos(sqrt(0.3))) q[1]
+    unitary w = [[0, 1im], [1im, 0]]
+    anneal { A(s) = piecewise(s, 0, 1, 0.5, 0.2, 1, 0) }
+
+SEE ALSO
+    const(5), for(5), sweep(5), unitary(5)

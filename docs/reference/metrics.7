@@ -1,0 +1,33 @@
+NAME
+    metrics - the quantities reported for each run
+
+DESCRIPTION
+    success_probability
+        The probability of measuring an optimal (ground-state) assignment
+        of the problem, from the final state.
+    expected_energy
+        <H_P>, the expected problem energy of the final state.
+    ground_energy
+        The lowest energy of the problem, found by brute force.
+    approximation_ratio
+        (E_max − <E>) / (E_max − E_min): 1 at the optimum, 0 at the worst
+        assignment.
+    tts99
+        Time to solution with 99% confidence: the total anneal time needed
+        to see an optimal assignment at least once with probability 0.99
+        by repeating the anneal, T ln(0.01) / ln(1 − p), with p the
+        success probability.
+    most_likely_energy, most_likely_probability
+        The energy and probability of the single most likely assignment.
+    norm_drift
+        | ‖ψ‖ − 1 | at the end of the run: rounding error accumulated by
+        the simulation. Shown in red above 10^-10.
+    seconds
+        Wall-clock time of the simulation.
+
+    The first seven are computed for programs with a problem(5).
+    Values of expect(5) and observe(5) are reported under their labels.
+    report(5) chooses which are shown. *Help > Metrics* lists them too.
+
+SEE ALSO
+    report(5), results(1), annealing(7), trust(7)

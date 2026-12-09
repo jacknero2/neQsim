@@ -1,0 +1,29 @@
+NAME
+    unitary - define a gate by its matrix
+
+SYNOPSIS
+    unitary name = [[a, b, ...], [c, d, ...], ...]
+
+DESCRIPTION
+    Defines a gate from its matrix, written row by row. The matrix must be
+    square, of size 2x2, 4x4, 8x8, ...; it acts on as many qubits as its
+    size requires, the first qubit given being the most significant (see
+    qubit-order(7)). Entries are expressions and may be complex (`im` is
+    the imaginary unit).
+
+    The matrix is checked to be unitary when the file is built; a matrix
+    that is not is reported as an error at its definition.
+
+    A unitary takes no parameters. Modifiers (`ctrl @`, `inv @`) apply to
+    it as to any gate.
+
+EXAMPLES
+    unitary w = [[0, 1im], [1im, 0]]
+    unitary sqrt_swap = [[1, 0, 0, 0],
+                         [0, (1+1im)/2, (1-1im)/2, 0],
+                         [0, (1-1im)/2, (1+1im)/2, 0],
+                         [0, 0, 0, 1]]
+    circuit { w q[0]; sqrt_swap q[0], q[1] }
+
+SEE ALSO
+    gate(5), gates(5), expressions(5), inspector(1)

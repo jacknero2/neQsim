@@ -1,0 +1,55 @@
+NAME
+    problem - an optimization problem to anneal
+
+SYNOPSIS
+    problem ising { field i, h; coupling i, j, J; offset c }
+    problem maxcut { edge i, j [, w]; edges "file" }
+    problem qubo { entry i, j, q; matrix "file" }
+    problem partition { numbers a, b, ... }
+    problem spinglass { spins n; seed k; fields h }
+
+DESCRIPTION
+    Defines the problem Hamiltonian H_P = Σ J_ij Z_i Z_j + Σ h_i Z_i + c,
+    with Z|0> = +|0>, so spin *i* is qubit *i* and |0> is spin up. An
+    anneal(5) block then looks for its ground state, the optimal
+    assignment. Entries may use for(5) loops and expressions.
+
+    ising
+        The Hamiltonian term by term: `field i, h` adds h Z_i, `coupling i,
+        j, J` adds J Z_i Z_j, and `offset c` adds a constant.
+    maxcut
+        Maximum cut of a graph. `edge i, j` adds an edge of weight 1, `edge
+        i, j, w` one of weight *w*; `edges "file"` reads lines `i j [w]`.
+        The energy is minus the weight of the cut.
+    qubo
+        Minimize xᵀQx over bits x: `entry i, j, q` sets Q_ij, `matrix
+        "file"` reads Q from a CSV file. It is converted to Ising form by
+        x_i = (1 − z_i)/2; see qubo(7), which also describes *New program
+        from a QUBO*.
+    partition
+        Split the numbers into two sets of equal sum.
+    spinglass
+        A Sherrington-Kirkpatrick spin glass of *n* spins with random
+        couplings drawn from `seed`, and optional random fields of
+        strength *h*. With `seed instance` and a sweep over `instance`,
+        each sweep point is a different random instance; see
+        statistics(5).
+
+    File names are relative to the program file's folder. Energies are
+    reported with the offset included.
+
+    The Annealing tab shows the problem's terms, its graph, and the
+    Hamiltonian; see annealing(1).
+
+EXAMPLES
+    problem ising {
+      field 0, 0.5
+      coupling 0, 1, -1
+      for i in [1:3] { coupling i, i + 1, -1 }
+      offset 2
+    }
+    problem maxcut { edge 0, 1; edge 1, 2, 2.5; edges "graph.txt" }
+    problem spinglass { spins 10; seed instance; fields 0.1 }
+
+SEE ALSO
+    anneal(5), annealing(7), annealing(1), metrics(7)

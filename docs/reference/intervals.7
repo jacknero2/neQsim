@@ -1,0 +1,24 @@
+NAME
+    intervals - the 95% intervals on counts and statistics
+
+DESCRIPTION
+    Counts
+        A frequency estimated from *n* samples is uncertain. Each bar in
+        Counts carries a 95% Wilson score interval for the true
+        probability: if the program were repeated many times, about 95%
+        of such intervals would contain it. The Wilson interval stays
+        inside [0, 1] and behaves well for frequencies near 0 or 1, where
+        the simple ±2σ interval does not. More shots make it narrower, in
+        proportion to 1/sqrt(n).
+    Statistics over instances
+        With statistics(5), each metric is summarized over the instances
+        by its median, and a 95% bootstrap interval for the median: the
+        instances are resampled with replacement many times, and the
+        interval holds the middle 95% of the resampled medians.
+
+    The probabilities in the State tab and the values of `observe` are
+    exact, computed from the state; only sampled quantities carry
+    intervals.
+
+SEE ALSO
+    measure(5), statistics(5), results(1), plots(1)

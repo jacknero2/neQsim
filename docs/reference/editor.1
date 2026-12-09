@@ -1,0 +1,30 @@
+NAME
+    editor - the program file editor
+
+DESCRIPTION
+    The editor holds the program file (nqs(5)). Everything else in the
+    window is rebuilt from its text a moment after each change: the
+    diagram, the Inspector, the Annealing tab and the cost estimate.
+
+    Errors and warnings are underlined where they occur. Resting the
+    pointer on one shows its message, and the status bar shows the first
+    one with its line and column. A file with errors cannot be run.
+
+    Ctrl+Space completes the word being typed: keywords, gate names and
+    functions.
+
+    Putting the cursor on a statement highlights the operations it makes
+    in the diagram. Clicking a gate in the diagram does the reverse: it
+    selects the statement that made it.
+
+    F1 opens this manual at the page for the word under the cursor: a
+    keyword such as `anneal` opens anneal(5), a gate name opens gates(5).
+
+    Changes made from the diagram (dragging a gate in, deleting one) and
+    from the schedule plot are ordinary edits: Ctrl+Z undoes them.
+
+    Running a saved file saves it first, so its run record matches the
+    file on disk (records(7)).
+
+SEE ALSO
+    nqs(5), circuit(1), neqsim-studio(1)

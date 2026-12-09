@@ -1,0 +1,24 @@
+NAME
+    const - name a constant
+
+SYNOPSIS
+    const name = expression
+
+DESCRIPTION
+    Gives a name to the value of an expression, for use in any later
+    expression: gate angles, qubit indices, loop bounds, anneal settings.
+    The expression may use earlier constants and sweep variables; see
+    expressions(5).
+
+EXAMPLES
+    const theta = pi / 8
+    const n = 4
+    const phi = 5/16
+
+    circuit {
+      rz(2 * theta) q[0]
+      for k in [0:n-1] { cp(2*pi*phi*2^k) q[k], q[n] }
+    }
+
+SEE ALSO
+    expressions(5), sweep(5)

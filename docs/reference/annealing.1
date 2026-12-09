@@ -1,0 +1,39 @@
+NAME
+    annealing - the Annealing tab
+
+DESCRIPTION
+    For a program with a problem(5), the tab shows the Hamiltonian
+    H_P at the top, typeset (hover over it for every term), and on the left the problem's terms as a table and as
+    a graph: spins are nodes, couplings are edges, blue for J < 0 (spins
+    that prefer to align), orange for J > 0, thicker for larger |J|.
+    After a run, the graph shows the most likely assignment: white nodes
+    are 0 (up), dark nodes 1 (down), dotted edges unsatisfied couplings.
+
+    On the right:
+
+    Schedule
+        How H(s) = A(s) H_D + B(s) H_P changes from s = 0 to 1 (s = t/T).
+        The blue curve is A(s), the strength of the driver H_D = −Σ X_i,
+        the transverse field that holds every qubit in superposition: it
+        starts strong. The orange curve is B(s), the strength of the
+        problem H_P: it takes over by the end, so the state settles into
+        low-energy assignments. Drag a point to reshape a curve,
+        double-click to add a point, double-click a point to remove it:
+        the anneal block gets the new schedule as piecewise(...).
+    Spectrum
+        *Compute spectrum and gap* plots the two lowest energy levels of
+        H(s), E0 (blue) and E1 (orange), and the gap E1 − E0 between them
+        (dashed green), and marks the minimum gap Δ. The adiabatic theorem
+        asks for T much larger than 1/Δ²; the note under the button gives
+        both. Up to 16 spins. See annealing(7).
+    Watch
+        *Watch the anneal* runs the first sweep point and records, at
+        evenly spaced steps: P(optimal), the probability of measuring an
+        optimal assignment (blue), and the overlap with the ground state of
+        H(s) at that moment (dashed orange); below, the expected problem
+        energy <H_P> (blue) and the ground energy of H_P (dashed orange).
+        An overlap that falls away from 1 is a diabatic transition: the
+        anneal was too fast for the gap.
+
+SEE ALSO
+    problem(5), anneal(5), annealing(7), plots(1)

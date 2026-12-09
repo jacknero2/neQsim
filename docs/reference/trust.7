@@ -1,0 +1,23 @@
+NAME
+    trust - checking that a result is right
+
+DESCRIPTION
+    norm drift
+        Results, Diagnostics: the rounding error accumulated by the run.
+        Red above 10^-10.
+    convergence check
+        Ctrl+F5: whether results depend on the Trotter step (anneals) or on
+        the code path (circuits); see run(1).
+    self-test
+        *Help > Self-test*: this build gets known answers right on this
+        machine.
+    unitarity
+        Inspector: a custom gate or matrix really is unitary.
+    intervals
+        Counts and statistics carry 95% intervals; see intervals(7).
+    seeds
+        Every run is recorded with its seeds and can be repeated exactly;
+        see records(7).
+
+SEE ALSO
+    run(1), inspector(1), records(7), intervals(7)

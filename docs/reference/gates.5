@@ -1,0 +1,78 @@
+NAME
+    gates - the built-in gates and gate modifiers
+
+SYNOPSIS
+    id x y z h s sdg t tdg sx
+    rx(θ) ry(θ) rz(θ) p(λ) u(θ, φ, λ) u1 u2 u3
+    cx cy cz ch cp(λ) crx(θ) cry(θ) crz(θ) swap iswap rzz(θ)
+    ccx cswap
+    ctrl @ gate   ctrl(k) @ gate   inv @ gate
+
+DESCRIPTION
+    Gate names are case-insensitive. Multi-qubit gates take their control
+    qubits first.
+
+    id, i
+        The identity.
+    x, y, z
+        The Pauli gates. `x` is the NOT gate.
+    h
+        Hadamard: |0> to |+>, |1> to |->.
+    s, sdg
+        Phase π/2 and its inverse: diag(1, i), diag(1, -i).
+    t, tdg
+        Phase π/4 and its inverse: diag(1, e^(iπ/4)) and its conjugate.
+    sx
+        The square root of X.
+    rx(θ), ry(θ), rz(θ)
+        Rotations about the x, y and z axes of the Bloch sphere:
+        exp(-iθP/2) for P = X, Y, Z.
+    p(λ), phase(λ)
+        Phase gate diag(1, e^(iλ)).
+    u(θ, φ, λ)
+        The general one-qubit gate, in the OpenQASM convention. `u3` is the
+        same gate, `u1(λ)` is `p(λ)`, and `u2(φ, λ)` is `u(π/2, φ, λ)`.
+    cx, cnot, cy, cz, ch
+        Controlled X, Y, Z and H: the target gate applies when the control
+        is |1>.
+    cp(λ), cphase(λ), cu1(λ)
+        Controlled phase.
+    crx(θ), cry(θ), crz(θ)
+        Controlled rotations.
+    swap
+        Exchanges two qubits.
+    iswap
+        Swaps two qubits with a phase of i on |01> and |10>.
+    rzz(θ)
+        Ising coupling exp(-iθ Z⊗Z / 2).
+    ccx, toffoli
+        Toffoli: X on the third qubit when the first two are |1>.
+    cswap, fredkin
+        Swaps the second and third qubits when the first is |1>.
+
+MODIFIERS
+    ctrl @ gate
+        Adds a control qubit in front of the gate's qubits.
+    ctrl(k) @ gate
+        Adds *k* control qubits.
+    inv @ gate
+        The inverse (conjugate transpose) of the gate.
+
+    Modifiers combine, as in `ctrl @ inv @ s q[0], q[1]`, and apply to your
+    own gates too (gate(5), unitary(5)).
+
+NOTES
+    The Inspector shows the matrix of any gate in the diagram and checks
+    that it is unitary; see inspector(1). The gate palette above the
+    diagram offers the common gates by drag and drop; see circuit(1).
+
+EXAMPLES
+    h q[0]
+    cx q[0], q[1]
+    rz(pi / 2) q[2]
+    u(pi/2, 0, pi) q[0]                 # = h
+    ctrl(2) @ x q[0], q[1], q[2]        # = ccx
+    inv @ t q[1]                        # = tdg
+
+SEE ALSO
+    gate(5), unitary(5), circuit(5), inspector(1)

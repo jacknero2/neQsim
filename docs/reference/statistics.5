@@ -1,0 +1,24 @@
+NAME
+    statistics - summarize results over a sweep variable
+
+SYNOPSIS
+    statistics over variable
+
+DESCRIPTION
+    Summarizes every metric over the values of *variable*, separately for
+    each combination of the other sweeps: the median and a 95% bootstrap
+    interval (see intervals(7)). Typically *variable* numbers random
+    problem instances, as in `problem spinglass { seed instance }`.
+
+    The Results tab plots the medians with the intervals as error bars;
+    the run record keeps them in `statistics.csv` (records(7)).
+
+EXAMPLES
+    problem spinglass { spins 8; seed instance }
+    anneal { time = T }
+    sweep T in [1, 2, 5, 10]
+    sweep instance in [1:10]
+    statistics over instance
+
+SEE ALSO
+    sweep(5), intervals(7), results(1)

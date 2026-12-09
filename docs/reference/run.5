@@ -1,0 +1,36 @@
+NAME
+    run - settings for running the program
+
+SYNOPSIS
+    run {
+      seed = n
+      threads = n | auto
+      backend = auto | simd | scalar
+      fusion = n
+    }
+
+DESCRIPTION
+    seed
+        Fixes every random choice of the run: random initial states,
+        mid-circuit measurements, samples, random problem instances. A
+        whole number below 2^53. Without a seed, each run picks one at
+        random and records it, so any run can still be repeated exactly;
+        see records(7).
+    threads
+        How many processor cores to use. Default `auto`: all of them.
+    backend
+        The kernels that apply gates to the state. `simd` uses the
+        processor's AVX2 and FMA instructions, `scalar` plain code; `auto`
+        (the default) picks `simd` when the processor has them. Both give
+        the same results to rounding.
+    fusion
+        The largest block, in qubits, into which neighbouring gates are
+        multiplied before they are applied. Larger blocks mean fewer passes
+        over the state. 0 turns fusion off.
+
+EXAMPLES
+    run { seed = 42 }
+    run { seed = 1; threads = 4; backend = scalar; fusion = 0 }
+
+SEE ALSO
+    records(7), run(1), neqsim(1)

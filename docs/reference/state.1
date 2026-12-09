@@ -1,0 +1,29 @@
+NAME
+    state - views of the quantum state
+
+DESCRIPTION
+    The State tab (and the panel under the diagram while stepping) shows
+    a state: at a pause, or at the end of a run. The caption says which
+    state it is, with its number of qubits and its norm.
+
+    Amplitudes
+        The largest amplitudes (up to 256), largest first: basis state,
+        amplitude, probability, magnitude and phase in units of π.
+    Probabilities
+        A bar chart of the probabilities: every basis state for up to 6
+        qubits, otherwise the 32 largest, with the share of the total
+        they hold.
+    Bloch vectors
+        One sphere per qubit, showing its reduced state. An arrow reaching
+        the sphere (|r| = 1) is a pure state of its own; a shorter arrow
+        means the qubit is entangled with the others (or mixed). Not
+        computed above 22 qubits.
+    Entanglement
+        The von Neumann entropy, in bits, of each qubit against the rest,
+        and of the first half of the register against the second. 0 means
+        no entanglement across the cut; 1 bit per qubit is the most.
+
+    Basis states are written with `q[0]` first; see qubit-order(7).
+
+SEE ALSO
+    stepping(1), qubit-order(7), plots(1)

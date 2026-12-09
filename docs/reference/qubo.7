@@ -1,0 +1,51 @@
+NAME
+    qubo - from a QUBO to an Ising problem and a program
+
+DESCRIPTION
+    A QUBO (quadratic unconstrained binary optimization) asks for bits x_i
+    in {0, 1} that minimize
+
+    | f(x) = xᵀQx = Σ_i Q_ii x_i + Σ_{i<j} (Q_ij + Q_ji) x_i x_j
+
+    using x_i² = x_i. Quantum annealing works with spins z_i in {+1, −1},
+    the eigenvalues of Z. The two are related one to one by
+
+    | x_i = (1 − z_i) / 2,   that is   z_i = 1 − 2 x_i
+
+    so z_i = +1 (qubit |0>) is x_i = 0 and z_i = −1 (qubit |1>) is x_i = 1:
+    a measured bit string reads directly as x. (Some texts write s = 2x −
+    1 instead; that maps bit 1 to spin +1, the opposite sign convention.
+    Both are bijections.)
+
+    Substituting turns each term into Ising terms:
+
+    | Q_ii x_i     = Q_ii/2 − (Q_ii/2) z_i
+    | W x_i x_j    = (W/4)(1 − z_i − z_j + z_i z_j),   W = Q_ij + Q_ji
+
+    Collecting them gives the problem Hamiltonian
+
+    | H_P = Σ_{i<j} J_ij Z_i Z_j + Σ_i h_i Z_i + c
+
+    with J_ij = W/4, h_i = −Q_ii/2 − Σ_j W_ij/4, and c the sum of the
+    constants. Its energy equals f(x) for every x, so its ground state is
+    the QUBO's minimum.
+
+    *File > New program from a QUBO* (also on the start page, start(1))
+    does this for a matrix you type or paste. It shows the QUBO, the
+    substitution, H_P typeset, and a check by brute force (up to 16
+    variables) that f(x) and the energy agree for every assignment. *Create
+    program* opens a program with the Ising problem written out as
+    `field`, `coupling` and `offset` entries (problem(5)), the QUBO in a
+    comment, an anneal and a measurement, ready to edit and run.
+
+    A file can also state the QUBO itself with `problem qubo { entry i, j,
+    q }`; the same conversion then happens when the file is built.
+
+EXAMPLES
+    The examples vertex_cover, clique, exact_cover, graph_coloring and tsp
+    write problems from Lucas's paper (A. Lucas, "Ising formulations of
+    many NP problems", Front. Phys. 2, 5 (2014)) as QUBOs this way, each
+    with its penalty weights explained and checked.
+
+SEE ALSO
+    problem(5), anneal(5), annealing(7), start(1)

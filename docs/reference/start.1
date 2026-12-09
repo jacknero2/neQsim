@@ -1,0 +1,31 @@
+NAME
+    start - the start page: new programs, folders and recent files
+
+DESCRIPTION
+    The start page opens when neQsim Studio starts (after the guided tour
+    on first launch), and whenever *File > New* (Ctrl+N) is chosen. It
+    offers:
+
+    New program
+        A blank program to edit (also Ctrl+Shift+N).
+    New program from a QUBO
+        Type the matrix of a QUBO; the dialog shows the Ising problem and
+        problem Hamiltonian it becomes and writes a program that anneals
+        it. See qubo(7).
+    New folder
+        Creates a folder for a set of programs and their runs, and opens
+        it.
+    Open file
+        A program (.nqs) or an OpenQASM file (openqasm(5)).
+    Open folder
+        Lists the folder's programs and runs in the Project panel, as in
+        an editor such as VS Code. New programs are saved there.
+
+    On the right are the recent files and folders, and the examples
+    (which open as copies, so the originals stay as they are).
+
+    Untick *Show this page when neQsim Studio starts* to start straight
+    in the editor; *File > New* still shows the page.
+
+SEE ALSO
+    neqsim-studio(1), qubo(7), tour(1)

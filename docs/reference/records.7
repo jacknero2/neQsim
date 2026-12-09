@@ -1,0 +1,31 @@
+NAME
+    records - run records and repeating a run exactly
+
+DESCRIPTION
+    Every run of a saved program, from the window or from neqsim(1),
+    creates a folder next to the file:
+
+    | runs/<date>_<time>_<name>/
+
+    containing:
+
+    program.nqs
+        The exact text that ran.
+    record.json
+        The seed of every sweep point, the build (version, commit,
+        compiler flags), the machine, the threads and kernels, and every
+        metric and diagnostic.
+    results.csv, statistics.csv, counts.csv, probabilities.csv
+        The results as tables.
+
+    Untitled files are not recorded; save first.
+
+    With the record's text and seeds, the run can be repeated exactly:
+    *Rerun exactly* in the Compare tab (compare(1)) or `neqsim rerun`. On
+    the same build every number agrees digit for digit. A file without a
+    seed (run(5)) gets a random one for each run, and the record keeps it.
+
+    *Help > How to cite* gives the exact build to cite.
+
+SEE ALSO
+    compare(1), run(5), neqsim(1), trust(7)

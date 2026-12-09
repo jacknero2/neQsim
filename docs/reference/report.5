@@ -1,0 +1,26 @@
+NAME
+    report - choose the metrics shown and recorded
+
+SYNOPSIS
+    report name, name, ...
+
+DESCRIPTION
+    Keeps only the listed metrics, in the order given, in the Results tab,
+    the command-line output and the run record. Names are the built-in
+    metrics of metrics(7), or the label of an expect(5) or observe(5).
+
+    Without a report line, an annealing program reports
+    `success_probability`, `expected_energy`, `ground_energy`,
+    `approximation_ratio`, `tts99`, `most_likely_energy` and
+    `most_likely_probability`, and every program reports `norm_drift`
+    and `seconds`.
+
+    A name that is neither a metric nor a label is reported as a warning.
+
+EXAMPLES
+    report success_probability, approximation_ratio, tts99
+    observe "magnetization" Z0 + Z1
+    report magnetization
+
+SEE ALSO
+    metrics(7), expect(5), observe(5), results(1)

@@ -1,0 +1,85 @@
+NAME
+    nqs - the neQsim program file format, version 1
+
+SYNOPSIS
+    neqsim 1
+    [qubits n [init state]]
+    [const name = expression ...]
+    [gate name[(parameters)] qubits { body } ...]
+    [unitary name = [[...], ...] ...]
+    [problem kind { entries }]
+    circuit { statements } | anneal { settings } ...
+    [sweep variable in values ...]
+    [statistics over variable]
+    [observe sum ...]
+    [measure qubits shots n]
+    [run { settings }]
+    [report metric, ...]
+
+DESCRIPTION
+    A program is one plain-text file, by convention with the extension
+    `.nqs`. neQsim Studio edits it next to a live circuit diagram, and the
+    neqsim(1) command runs the same file, so every result can be traced to
+    the exact text that produced it: each run record keeps a copy (see
+    records(7)).
+
+    The first statement must be `neqsim 1`, the format version. After it,
+    statements may come in any order, except that `circuit` and `anneal`
+    blocks run in the order they are written. A file may have several of
+    each.
+
+    A statement ends at a newline or a semicolon. Newlines inside
+    parentheses and square brackets are ignored, so long lists may wrap
+    over several lines. Braces group the statements of a block.
+
+    Comments run from `#` or `//` to the end of the line; `/* ... */`
+    comments may appear anywhere and span lines.
+
+    Gate statements use OpenQASM 3 syntax. Plain OpenQASM 2 and 3 programs
+    open directly; see openqasm(5).
+
+    Errors are reported with their line and column. The editor underlines
+    them, shows the message when the pointer rests on them, and the status
+    bar shows the first one; see editor(1).
+
+STATEMENTS
+    neqsim 1
+        The format version. Required, and first.
+    qubits
+        The register; see qubits(5).
+    const
+        A named constant; see const(5).
+    gate, unitary
+        Gates of your own; see gate(5) and unitary(5).
+    circuit
+        A block of gates, pauses, measurements and expectation values; see
+        circuit(5).
+    problem, anneal
+        An Ising problem and the anneal that solves it; see problem(5) and
+        anneal(5).
+    sweep, statistics
+        Run the program for several values of a variable, and summarize
+        over one of them; see sweep(5) and statistics(5).
+    observe, measure
+        What to record from the final state; see observe(5) and measure(5).
+    run
+        Seed, threads, kernels and fusion; see run(5).
+    report
+        Which metrics to show; see report(5) and metrics(7).
+
+EXAMPLES
+    neqsim 1
+    # Three qubits in a GHZ state, sampled 1000 times.
+    qubits 3
+
+    circuit {
+      h q[0]
+      cx q[0], q[1]
+      cx q[1], q[2]
+    }
+
+    measure q shots 1000
+
+SEE ALSO
+    qubits(5), circuit(5), gates(5), expressions(5), openqasm(5),
+    neqsim-studio(1)

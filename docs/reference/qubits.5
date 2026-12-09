@@ -1,0 +1,49 @@
+NAME
+    qubits - declare the qubit register
+
+SYNOPSIS
+    qubits n
+    qubits n init zero | one | plus | minus | random
+    qubits n init |pattern>
+
+DESCRIPTION
+    Declares a register named `q` of *n* qubits, `q[0]` to `q[n-1]`. *n*
+    may be an expression, but must be a whole number from 1 to 28.
+
+    Every qubit starts in |0> unless `init` says otherwise:
+
+    zero
+        |0> on every qubit (the default).
+    one
+        |1> on every qubit.
+    plus
+        |+> = (|0> + |1>)/sqrt(2) on every qubit.
+    minus
+        |-> = (|0> - |1>)/sqrt(2) on every qubit.
+    random
+        An independent, uniformly random pure state on each qubit, drawn
+        from the run's seed (see run(5)).
+    |pattern>
+        One character per qubit, `q[0]` first: `0`, `1`, `+` or `-`. The
+        pattern must have exactly *n* characters.
+
+    `q[0]` is the most significant bit of a basis-state index: in |011>,
+    `q[0]` reads 0 and `q[2]` reads 1. The same order is used everywhere in
+    the application; see qubit-order(7).
+
+    A file with an annealing problem and no `qubits` line gets one qubit
+    per spin, starting in |+> (the ground state of the driver); see
+    anneal(5).
+
+    The memory a run needs doubles with every qubit: 2^n complex numbers of
+    16 bytes, so 28 qubits take 4 GiB for the state alone. The status bar
+    shows the estimate before a run, and refuses runs that will not fit;
+    see run(1).
+
+EXAMPLES
+    qubits 4                    # q[0] ... q[3], all |0>
+    qubits 2 init plus          # |++>
+    qubits 5 init |00001>       # q[4] starts in |1>
+
+SEE ALSO
+    nqs(5), circuit(5), qubit-order(7), state(1)

@@ -1,0 +1,48 @@
+NAME
+    circuit - the circuit diagram and the gate palette
+
+DESCRIPTION
+    The Circuit tab draws the circuit exactly as it will run. Each wire is
+    a qubit, labelled with its name and initial state; time runs from left
+    to right, one column per step. Gates on different qubits share a
+    column when they can.
+
+    Gates are drawn as boxes, controls as dots, CNOT targets as ⊕,
+    measurements as meters, expectation values as dashed green boxes, and
+    an anneal as one block across the register. Red dashed lines are
+    pauses, each with its label above; labels that would overlap stack.
+
+    Small diagrams are enlarged to fill the space; Ctrl+wheel, the − and +
+    buttons above the diagram, or *Edit > Zoom* change the size, and *Fit*
+    returns to the automatic size.
+
+    Loops
+        By default each `for` loop is drawn once, framed and labelled with
+        the loop and its number of passes, with an arrow back to its
+        start: the first pass is shown. Untick *Fold loops* (Ctrl+L, also
+        in the View menu) to draw every pass. See for(5).
+    Custom gates
+        A gate defined with gate(5) is one box. Tick *Expand custom gates*
+        (Ctrl+E, also in the View menu) to draw the gates it is made of,
+        inside a dashed frame labelled with its name. Only the drawing
+        changes; the simulator still applies one matrix.
+    Selecting
+        Click a gate to select it: the Inspector shows it (inspector(1))
+        and the editor highlights its statement. Escape deselects.
+    Adding gates
+        Drag a gate from the palette above the diagram onto a wire. The
+        statement is written into the file after the operations drawn to
+        the left of the drop point; multi-qubit gates take the wires below.
+        Hover over a palette gate to see what it is.
+    Removing gates
+        Select a gate and press Delete, or right-click it: its statement is
+        removed from the file. Ctrl+Z restores it.
+    Exporting
+        *File > Export > Circuit diagram* writes the diagram as PDF, SVG,
+        PNG or quantikz LaTeX.
+
+    While stepping (stepping(1)), a green line marks how far the run has
+    got, and the state there is shown under the diagram.
+
+SEE ALSO
+    circuit(5), gates(5), gate(5), stepping(1), inspector(1)

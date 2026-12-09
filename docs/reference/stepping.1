@@ -1,0 +1,23 @@
+NAME
+    stepping - running to each pause in turn
+
+DESCRIPTION
+    *Run > Step through* (F10) starts a stepped run of the first sweep
+    point. It shows the initial state; each further F10 (*Step to next
+    pause*) runs to the next pause(5) and stops there.
+
+    The state at each stop is shown in a panel under the circuit diagram,
+    so the diagram and the state are visible together, and also in the
+    State tab (state(1)). Stepping does not change tabs: from the Circuit
+    or State tab you stay where you are; from any other tab the window
+    goes to the Circuit tab. A green line in the diagram marks how far the
+    run has got.
+
+    After the last pause, F10 runs to the end and shows the final state.
+    *Stop* (Shift+F5) ends stepping; so does editing the file, since the
+    state would no longer match it.
+
+    An anneal pauses every `pause_every` Trotter steps (anneal(5)).
+
+SEE ALSO
+    pause(5), state(1), circuit(1), run(1)

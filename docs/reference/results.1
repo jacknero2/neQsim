@@ -1,0 +1,36 @@
+NAME
+    results - metrics, plots and counts of the last run
+
+DESCRIPTION
+    The top line gives the number of sweep points, the run time, and where
+    the run was recorded, as a link that opens it in the Compare tab.
+    Warnings follow. *Export CSV* saves the table.
+
+    The table has one row per sweep point: the sweep values, the seed,
+    and each metric (metrics(7)); hover over a column heading for its
+    meaning. `norm_drift` is red when above 10^-10. Selecting a row shows
+    that point below.
+
+    Plot
+        A chosen metric against a sweep variable (or the point number),
+        optionally one line per value of another sweep variable, on a
+        linear or logarithmic axis. With statistics(5), the medians with
+        95% intervals as error bars.
+    Counts
+        The samples of `measure ... shots` (measure(5)): how often each
+        outcome came up, as a fraction, each bar with its 95% Wilson
+        interval (intervals(7)). At most the 64 most frequent outcomes.
+    Measurements
+        Mid-circuit measurement outcomes with their probabilities, and the
+        values of expect(5) and observe(5).
+    Diagnostics
+        Operations, compiled steps, fused blocks, norm drift, kernels,
+        threads, seed and timings; for an anneal, its settings, the ground
+        energy, P(optimal), <H_P>, the approximation ratio, TTS99 and the
+        most likely assignment.
+
+    For a single point, the window opens on Counts (or Measurements) rather
+    than on a one-point plot.
+
+SEE ALSO
+    metrics(7), intervals(7), plots(1), compare(1)

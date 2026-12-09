@@ -1,0 +1,36 @@
+NAME
+    for - repeat statements over a range
+
+SYNOPSIS
+    for variable in [start:end] { statements }
+    for variable in [start:step:end] { statements }
+    for int variable in [start:end] { statements }
+
+DESCRIPTION
+    Runs the statements once for each value of the range, with *variable*
+    set to that value. Ranges are inclusive at both ends: `[0:3]` is 0, 1,
+    2, 3, and `[0:2:6]` is 0, 2, 4, 6. The bounds and step are
+    expressions.
+
+    The optional `int` is accepted for OpenQASM 3 compatibility.
+
+    Loops may be nested, and may appear in circuit blocks, in gate
+    definitions (gate(5)) and in problem blocks (problem(5)).
+
+    The diagram draws each outermost loop of a circuit block once: its
+    first pass, in a frame labelled with the loop and its number of passes,
+    with an arrow back to its start. A pause inside the loop is labelled
+    with its number of passes too (`⏸ iteration ×2`). Untick *Fold loops*
+    (Ctrl+L) to draw every pass; see circuit(1). Either way, every pass
+    runs.
+
+    The format has no `while` loop: the number of passes is always known
+    before the run.
+
+EXAMPLES
+    for i in [0:3] { h q[i] }
+    for k in [0:2:2] { cx q[k], q[k+1] }
+    for k in [0:3] { cp(2*pi*phi*2^(3-k)) q[k], q[4] }
+
+SEE ALSO
+    circuit(5), expressions(5)

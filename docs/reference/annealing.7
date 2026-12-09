@@ -1,0 +1,40 @@
+NAME
+    annealing - quantum annealing in brief
+
+DESCRIPTION
+    Quantum annealing looks for the lowest-energy assignment of an
+    optimization problem written as an Ising Hamiltonian H_P (problem(5)).
+    It starts in the ground state of a driver H_D = −Σ X_i, which is easy
+    to prepare (|+> on every qubit), and slowly turns the driver off and
+    the problem on:
+
+    | H(s) = A(s) H_D + B(s) H_P,   s = t / T from 0 to 1
+
+    A(s) falls from 1 to 0 and B(s) rises from 0 to 1 (by default A = 1 −
+    s, B = s). If the change is slow enough, the state stays in the ground
+    state of H(s) throughout (the adiabatic theorem) and ends in the ground
+    state of H_P: the answer.
+
+    How slow is slow enough depends on the gap Δ between the two lowest
+    levels of H(s) at its narrowest: T should be much larger than 1/Δ².
+    Annealing faster lets the state jump to excited levels (a diabatic
+    transition), and the success probability drops. The Annealing tab's
+    Spectrum shows the gap and Watch shows the transition happening; see
+    annealing(1).
+
+    Because longer anneals cost more time, the useful measure is time to
+    solution (tts99 in metrics(7)): repeating a short anneal many times can
+    beat one long one. Its minimum over T is the best anneal time.
+
+    neQsim simulates the anneal exactly as a Trotterized circuit:
+    exp(−iH(s)Δt) is split into rotations of the driver and of the
+    problem, to first or second order. Too few steps make the simulation,
+    not the physics, wrong; the convergence check (run(1)) reruns with
+    twice the steps to show whether that matters.
+
+    Problems without fields are symmetric under flipping every spin. The
+    anneal then stays in the symmetric (even) sector, and the spectrum
+    shown is that sector's.
+
+SEE ALSO
+    problem(5), anneal(5), annealing(1), metrics(7)

@@ -1,0 +1,28 @@
+NAME
+    plots - reading and exporting plots
+
+DESCRIPTION
+    Every plot in the window works the same way.
+
+    Colours follow a fixed order, chosen to be distinguishable with any
+    colour vision: blue, orange, green, pink, yellow, light blue, black.
+    The first series is blue, the second orange, and so on; the legend
+    names them. Dashed lines are reference values or a second kind of
+    quantity, as the legend says. The legend sits in the corner of the
+    plot where it hides the least data, or under the plot when it is too
+    wide.
+
+    Whiskers on bars and points are 95% intervals (intervals(7)).
+
+    Resting the pointer on a point shows its exact values. Right-click for
+    a logarithmic y axis and for *Export*: PDF, SVG, PNG, pgfplots LaTeX or
+    CSV. Every exported figure gets a CSV file of the exact numbers next to
+    it, and carries its provenance (program fingerprint, version,
+    commit).
+
+    A plot never drops data silently: values that cannot be drawn (not
+    finite, or not positive on a logarithmic axis) are counted in red on
+    the figure.
+
+SEE ALSO
+    results(1), annealing(1), intervals(7)

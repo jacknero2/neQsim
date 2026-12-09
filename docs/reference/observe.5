@@ -1,0 +1,22 @@
+NAME
+    observe - expectation values of the final state
+
+SYNOPSIS
+    observe ["label"] pauli-sum
+
+DESCRIPTION
+    Computes <ψ|O|ψ> for the Pauli sum O on the final state, exactly. Any
+    number of `observe` lines may be given. The written form of Pauli sums
+    is described in expect(5); unlike `expect`, a term may act on any
+    number of qubits.
+
+    Results are listed in the Results tab under *Measurements*, by label
+    or by text, and recorded with every run. A label lets report(5) select
+    the value.
+
+EXAMPLES
+    observe Z0 Z1 + X0 X1           # = 2 for the Bell state
+    observe "magnetization" Z0 + Z1 + Z2
+
+SEE ALSO
+    expect(5), measure(5), report(5)

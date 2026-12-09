@@ -1,0 +1,28 @@
+NAME
+    expect - record an expectation value during the circuit
+
+SYNOPSIS
+    expect ["label"] pauli-sum
+
+DESCRIPTION
+    Records <ψ|O|ψ> for the Pauli sum O at this point of the circuit,
+    without changing the state. This is an idealized, non-destructive
+    readout: a real device could only estimate it from many runs.
+
+    A Pauli sum is a sum of terms, each a coefficient (1 if left out)
+    followed by Pauli factors on qubit indices: `Z0 Z1`, `0.5 X0 - 1.25 Y2
+    Z3`. Inside loops, indices may be expressions: `Z[i] Z[i+1]`. A term
+    acts on at most 8 qubits; for larger terms use observe(5) on the final
+    state.
+
+    The result is listed in the Results tab under *Measurements*, by its
+    label, or by its text when there is none. A label lets report(5)
+    select it.
+
+EXAMPLES
+    expect Z0 Z1                    # +1 when the qubits agree
+    expect "energy" -1 Z0 Z1 + 0.5 X0
+    for i in [0:2] { expect Z[i] }
+
+SEE ALSO
+    observe(5), measure(5), report(5), results(1)

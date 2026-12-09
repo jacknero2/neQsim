@@ -1,0 +1,60 @@
+NAME
+    neqsim - run programs from the command line
+
+SYNOPSIS
+    neqsim run [options] file
+    neqsim check file
+    neqsim convergence file
+    neqsim rerun record
+    neqsim export --qasm file
+    neqsim selftest
+    neqsim version
+
+DESCRIPTION
+    Runs the same program files as neQsim Studio, without the window,
+    for scripts and clusters.
+
+    run
+        Runs every sweep point, prints the results and saves a run record
+        next to the file (records(7)).
+    check
+        Reports errors and the cost estimate, without running.
+    convergence
+        The convergence check of run(1).
+    rerun
+        Repeats a saved run exactly, from its record folder.
+    export --qasm
+        Writes the circuit as OpenQASM 3 (openqasm(5)).
+    selftest
+        Known-answer checks of this build on this machine.
+    version
+        The build, the CPU target, the kernels in use and the number of
+        threads.
+
+OPTIONS
+    --seed N
+        Use this seed instead of the file's (run(5)).
+    --threads N
+        Use N threads.
+    --backend simd | scalar
+        Choose the kernels.
+    --no-record
+        Do not save a run record.
+    --csv
+        Print results as CSV.
+    -o FILE
+        Write the output to FILE.
+    -q
+        Quiet: print only the results.
+
+NOTES
+    On macOS the tool is inside the application:
+    | /Applications/neQsim Studio.app/Contents/MacOS/neqsim
+
+EXAMPLES
+    neqsim run programs/maxcut.nqs
+    neqsim run --seed 7 --csv -o results.csv sweep.nqs
+    neqsim rerun runs/2026-12-08_14-03-11_maxcut
+
+SEE ALSO
+    nqs(5), run(5), records(7), neqsim-studio(1)

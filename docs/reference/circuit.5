@@ -1,0 +1,59 @@
+NAME
+    circuit - a block of quantum operations
+
+SYNOPSIS
+    circuit {
+      gate[(parameters)] qubits
+      [ctrl[(k)] @] [inv @] gate qubits
+      for variable in [start:end] { ... }
+      pause "label"
+      expect ["label"] pauli-sum
+      measure qubits
+      barrier qubits
+    }
+
+DESCRIPTION
+    A circuit block lists operations, which run in the order written. A
+    file may contain several circuit blocks and anneal blocks; they run one
+    after another, in file order.
+
+    Gate statements name a gate, its parameters in parentheses if it has
+    any, and its qubits: controls first, then targets. A qubit is written
+    `q[i]`, where *i* may be an expression; a register name alone, as in
+    `h q`, applies a one-qubit gate to every qubit of the register. The
+    gates are listed in gates(5); gates of your own are made with gate(5)
+    and unitary(5).
+
+    for
+        Repeats statements for each value of a range; see for(5).
+    pause
+        Stops a stepped run here, to look at the state; see pause(5).
+    expect
+        Records an expectation value without changing the state; see
+        expect(5).
+    measure
+        A mid-circuit measurement, which collapses the state; see
+        measure(5).
+    barrier
+        Accepted for compatibility with OpenQASM; it has no effect.
+
+    The Circuit tab draws the block as it will run, each loop once with an
+    arrow back to its start (or unrolled); see circuit(1).
+
+EXAMPLES
+    circuit {
+      h q[0]                        # gate on one qubit
+      rz(theta) q[1]                # parameters in parentheses
+      cx q[0], q[1]                 # control first, then target
+      h q                           # every qubit of q
+      for i in [0:2] { ry(i * pi / 4) q[i] }
+      ctrl @ s q[0], q[1]           # a controlled S
+      inv @ t q[2]                  # T dagger
+      pause "after rotations"
+      expect 0.5 Z0 Z1 - X2
+      measure q[0]
+    }
+
+SEE ALSO
+    gates(5), gate(5), for(5), pause(5), expect(5), measure(5),
+    circuit(1)

@@ -1,0 +1,27 @@
+NAME
+    run - running a program, and what it will cost
+
+DESCRIPTION
+    *Run > Run* (F5) runs every sweep point. Progress is shown in the
+    status bar; *Stop* (Shift+F5) ends the run after the current step, and
+    the points finished so far are kept. A saved file is saved first, and
+    the run is recorded next to it (records(7)).
+
+    Before any run, the status bar shows its estimated cost: qubits,
+    memory, fused steps, and time per point times points, calibrated on
+    this computer. A run that would not fit in memory is refused, with
+    the reason; one estimated at more than a minute asks first.
+
+    After a run, the window shows the Results tab when there is something
+    to plot or count, otherwise the State tab.
+
+    *Run > Convergence check* (Ctrl+F5) tests whether the numbers can be
+    trusted. An anneal is rerun with twice the Trotter steps, and every
+    metric must agree within 10^-3. A circuit is rerun on an independent
+    code path (scalar kernels, no gate fusion), and every number must agree
+    within 10^-10. The result is reported in a dialog.
+
+    *Help > Self-test* runs the simulator against known answers.
+
+SEE ALSO
+    stepping(1), results(1), run(5), trust(7), records(7)

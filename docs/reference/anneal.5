@@ -1,0 +1,56 @@
+NAME
+    anneal - quantum annealing of the problem
+
+SYNOPSIS
+    anneal {
+      time = T
+      steps = n | steps_per_unit_time = k
+      trotter = 1 | 2
+      A(s) = expression
+      B(s) = expression
+      pause_every = m
+    }
+
+DESCRIPTION
+    Evolves the register under H(s) = A(s) H_D + B(s) H_P, with the driver
+    H_D = -Σ X_i and the problem H_P of problem(5), from s = 0 to s = 1,
+    where s = t / T. The state starts in the ground state of H_D, |+> on
+    every spin. The evolution is simulated as a Trotterized circuit, which
+    the diagram draws as one block.
+
+    time
+        The anneal time T. Default 10.
+    steps
+        The number of Trotter steps. Default max(20, ⌈10 T⌉).
+    steps_per_unit_time
+        Instead of `steps`: steps = ⌈k T⌉.
+    trotter
+        The order of the Trotter splitting, 1 or 2. Default 2.
+    A(s)
+        The driver schedule. Default 1 - s.
+    B(s)
+        The problem schedule. Default s.
+    pause_every
+        Pause every *m* steps, so a stepped run can watch the anneal; see
+        pause(5).
+
+    Settings may use sweep variables, as in `time = T`. The schedules are
+    expressions in `s`; piecewise(...) (expressions(5)) draws one through
+    points. Dragging the points in the Annealing tab's Schedule plot
+    writes such a schedule into the file; see annealing(1).
+
+    The status bar warns when a Trotter step is coarse (a rotation angle
+    above 0.5 radians). The convergence check (Ctrl+F5) reruns with twice
+    the steps and reports whether the results move; see run(1).
+
+EXAMPLES
+    anneal { time = 10; steps = 200 }
+    anneal { time = T; steps = 20 * T; pause_every = 10 }
+    anneal {
+      time = 20
+      A(s) = piecewise(s, 0, 1, 0.4, 0.3, 1, 0)
+      B(s) = s ^ 2
+    }
+
+SEE ALSO
+    problem(5), annealing(7), annealing(1), metrics(7)

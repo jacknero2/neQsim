@@ -1,0 +1,38 @@
+NAME
+    openqasm - opening OpenQASM 2 and 3 programs
+
+SYNOPSIS
+    OPENQASM 2.0;
+    include "qelib1.inc";
+    qreg q[3];
+    creg c[3];
+    ...
+
+    OPENQASM 3;
+    include "stdgates.inc";
+    qubit[3] q;
+    ...
+
+DESCRIPTION
+    A file that starts with `OPENQASM 2.0;` or `OPENQASM 3;` is read as an
+    OpenQASM program. Registers declared with `qreg` or `qubit[n]` keep
+    their names; the standard include files are accepted; the gates of
+    gates(5) and `gate` definitions work as written. Measurements at the end of the program become a
+    1024-shot sample of the final state.
+
+    *File > Export > OpenQASM 3* writes any circuit back out as OpenQASM
+    3, except one with matrix gates (unitary(5)) or random initial
+    states. *Export > Expanded neQsim file* writes the circuit with every
+    loop unrolled.
+
+EXAMPLES
+    OPENQASM 2.0;
+    include "qelib1.inc";
+    qreg q[2];
+    creg c[2];
+    h q[0];
+    cx q[0], q[1];
+    measure q -> c;
+
+SEE ALSO
+    nqs(5), gates(5), neqsim(1)

@@ -1,0 +1,29 @@
+NAME
+    pause - a place to stop and look at the state
+
+SYNOPSIS
+    pause
+    pause "label"
+
+DESCRIPTION
+    Marks a point in the circuit where a stepped run stops. *Run > Step
+    through* (F10) runs to the next pause and shows the state there, under
+    the diagram and in the State tab; see stepping(1). A normal run (F5)
+    does not stop at pauses.
+
+    The label names the pause in the diagram (a red dashed line) and in
+    the captions of the state views. Without one, pauses are numbered.
+
+    A pause needs an operation before it. An anneal can pause on its own
+    every few Trotter steps; see `pause_every` in anneal(5).
+
+EXAMPLES
+    circuit {
+      h q[0]
+      pause "superposition"
+      cx q[0], q[1]
+      pause "entangled"
+    }
+
+SEE ALSO
+    stepping(1), state(1), anneal(5)

@@ -1,0 +1,28 @@
+NAME
+    sweep - run the program for several values of a variable
+
+SYNOPSIS
+    sweep variable in [value, value, ...]
+    sweep variable in [start:end]
+    sweep variable in [start:step:end]
+
+DESCRIPTION
+    Defines a variable that takes each of the values in turn. The
+    program is built and run once per value: a *sweep point*. With
+    several sweeps, every combination is run, the first sweep varying
+    slowest; at most 100,000 points.
+
+    The variable may be used in any expression of the file: gate angles,
+    the anneal time, the problem's seed.
+
+    The Results tab lists one row per point and plots any metric against
+    any sweep variable, with one line per value of another; see
+    results(1). The diagram and the Inspector show the first point.
+
+EXAMPLES
+    sweep T in [1, 2, 4, 8, 16]
+    sweep theta in [0:pi/8:pi]
+    sweep instance in [1:20]
+
+SEE ALSO
+    statistics(5), results(1), expressions(5)

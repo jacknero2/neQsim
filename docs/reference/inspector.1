@@ -1,0 +1,35 @@
+NAME
+    inspector - details of the selected gate, or of the program
+
+DESCRIPTION
+    With a gate selected in the diagram, the Inspector shows:
+
+    the operation
+        Its name, its place in the circuit (operation k of n), its qubits,
+        and a link to the line that made it.
+    parameters
+        Angles, also as multiples of π when they are (−π/4).
+    the matrix
+        Typeset, in the basis order written above it: the first qubit
+        listed is the most significant (qubit-order(7)). Zeros are grey.
+        Matrices wider than 8 columns are listed as aligned text; larger
+        than 16 x 16, not at all.
+    checks
+        Whether the matrix is unitary, as the largest entry of |U†U − I|,
+        and whether it is Hermitian (its own inverse).
+
+    For a measurement it says what is measured; for an expectation value
+    it shows the observable's matrix and eigenvalues.
+
+    With nothing selected, it summarizes the program: qubits, registers,
+    operations, sweep points, pauses, the final measurement, the seed and
+    the kernels; observables; the anneal settings; the reported metrics;
+    and the problem Hamiltonian, typeset in its standard form, H_P = Σ
+    J_ij Z_i Z_j + Σ h_i Z_i + c, then term by term: the couplings, the
+    fields and the constant, with terms of equal coefficient grouped.
+
+    Formulas are typeset by JKQTMathText, which is built into the
+    application: nothing needs to be installed.
+
+SEE ALSO
+    circuit(1), gates(5), unitary(5)

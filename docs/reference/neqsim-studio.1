@@ -1,0 +1,87 @@
+NAME
+    neqsim-studio - the neQsim Studio window
+
+SYNOPSIS
+    neqsim-studio [file]
+
+DESCRIPTION
+    neQsim Studio simulates quantum circuits and quantum annealing on this
+    computer, as an exact state-vector simulation of up to 28 qubits. An
+    program is a short text file (nqs(5)); the window shows what the
+    file means as you type, and after a run, the state and the results
+    with their uncertainty.
+
+    The window has these parts:
+
+    Editor (left of centre)
+        The program file; see editor(1).
+    Circuit tab
+        The gate palette, the circuit diagram, and the state while
+        stepping; see circuit(1) and stepping(1).
+    Annealing tab
+        The problem, the schedule, the spectrum and a watched anneal; see
+        annealing(1).
+    State tab
+        The state at a pause or at the end of a run; see state(1).
+    Results tab
+        Metrics, plots, counts and diagnostics of the last run; see
+        results(1).
+    Compare tab
+        Saved runs, side by side, and exact reruns; see compare(1).
+    Project panel (left)
+        The example gallery, the programs in the open file's folder,
+        and its saved runs. Examples open as copies, so the originals stay
+        as they are; save one (Ctrl+S) to keep it.
+    Inspector (right)
+        The selected gate, or a summary of the program; see
+        inspector(1).
+    Status bar (bottom)
+        The first problem in the file, the estimated cost of a run, and
+        the progress of a run; see run(1).
+
+    The Project panel and the Inspector can be closed, moved and brought
+    back from the View menu.
+
+    On first launch a guided tour shows each part in turn; *Help > Guided
+    tour* starts it again (tour(1)). After that, the start page opens at
+    startup: new program, new program from a QUBO, new or open folder,
+    recent files (start(1)). *File > Open folder* lists a folder's
+    programs and runs in the Project panel. *Help > Reference manual* (F1) opens
+    this manual.
+
+KEYBOARD
+    F1
+        This manual, at the page for the word under the cursor.
+    F5
+        Run every sweep point.
+    F10
+        Step to the next pause.
+    Shift+F5
+        Stop a run or stepping.
+    Ctrl+F5
+        Convergence check.
+    Ctrl+E
+        Expand custom gates in the diagram.
+    Ctrl+L
+        Fold loops in the diagram (on by default).
+    Ctrl+Space
+        Complete a keyword, gate or function in the editor.
+    Ctrl+wheel, Ctrl++, Ctrl+-
+        Zoom the diagram.
+    Delete
+        Remove the selected gate's statement (in the diagram).
+    Escape
+        Deselect; end the guided tour.
+    Ctrl+N
+        The start page (start(1)).
+    Ctrl+Shift+N
+        A new blank program.
+    Ctrl+O, Ctrl+S
+        Open and save.
+
+FILES
+    runs/
+        Next to a saved program: one folder per run; see records(7).
+
+SEE ALSO
+    nqs(5), editor(1), circuit(1), run(1), tour(1), neqsim(1)

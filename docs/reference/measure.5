@@ -1,0 +1,32 @@
+NAME
+    measure - measure qubits during the circuit, or sample the final state
+
+SYNOPSIS
+    measure qubits                      (inside a circuit block)
+    measure qubits shots n              (at the top level)
+
+DESCRIPTION
+    Inside a circuit block, `measure` is a projective measurement in the
+    computational basis: it collapses the measured qubits, at random with
+    the Born probabilities, and records the bits and the probability of
+    the outcome. The random choice comes from the run's seed (run(5)).
+
+    At the top level, `measure ... shots n` samples the final state *n*
+    times. The state is not collapsed, and the samples are independent.
+    The Results tab shows the counts as a bar chart, each bar with its 95%
+    Wilson interval (see intervals(7)). Only one final measurement is
+    allowed per file.
+
+    *qubits* is a list such as `q[0], q[2]`, or a register name for all of
+    its qubits. Outcomes are written with the first listed qubit first.
+
+EXAMPLES
+    circuit {
+      h q[0]
+      measure q[0]                  # collapses q[0]
+    }
+    measure q shots 1000            # sample every qubit
+    measure q[0], q[2] shots 500    # or some of them
+
+SEE ALSO
+    expect(5), observe(5), intervals(7), results(1)
