@@ -22,6 +22,8 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextBrowser>
+#include <QTime>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include "app/analysis.h"
@@ -174,7 +176,10 @@ void ResultsView::SetResults(std::shared_ptr<const ExperimentResults> results,
   record_directory_ = record_directory;
   if (!results_) return;
 
-  QString summary = QStringLiteral("<b>%1 sweep point%2</b> in %3")
+  ++run_number_;
+  QString summary = QStringLiteral("<b>Run %1</b>, finished %2 — <b>%3 sweep point%4</b> in %5")
+                        .arg(run_number_)
+                        .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
                         .arg(results_->points.size())
                         .arg(results_->points.size() == 1 ? "" : "s")
                         .arg(QString::fromStdString(FormatSeconds(results_->total_seconds)));
@@ -195,6 +200,10 @@ void ResultsView::SetResults(std::shared_ptr<const ExperimentResults> results,
                    .arg(QString::fromStdString(warning.message).toHtmlEscaped());
   }
   summary_->setText(summary);
+  // A brief highlight, so a run that reproduces the last numbers exactly
+  // still visibly happened.
+  summary_->setStyleSheet(QStringLiteral("background: #fff1b8; border-radius: 3px;"));
+  QTimer::singleShot(900, summary_, [label = summary_] { label->setStyleSheet(QString()); });
   FillTable();
   FillChoices();
   UpdatePlot();

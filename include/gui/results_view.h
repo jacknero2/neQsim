@@ -35,6 +35,9 @@ class ResultsView : public QWidget {
                   const QString& provenance, const QString& record_directory);
   std::shared_ptr<const ExperimentResults> results() const { return results_; }
 
+  // Starts counting runs from 1 again (a different file was opened).
+  void ResetRunCount() { run_number_ = 0; }
+
  Q_SIGNALS:
   void OpenRecordRequested(const QString& directory);
 
@@ -49,6 +52,9 @@ class ResultsView : public QWidget {
   QString provenance_;
   QString record_directory_;
 
+  // Runs shown since the file was opened, so every run is visible even
+  // when it reproduces the previous numbers exactly.
+  int run_number_ = 0;
   QLabel* summary_;
   QTableWidget* table_;
   QTabWidget* tabs_;

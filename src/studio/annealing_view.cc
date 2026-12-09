@@ -70,8 +70,19 @@ void ProblemGraph::paintEvent(QPaintEvent* /*event*/) {
     return;
   }
   const int spins = problem_->number_of_spins();
-  const QPointF center = QRectF(rect()).center() + QPointF(0, 14);
-  const double radius = std::min(width(), height()) * 0.36;
+  // The caption takes as many lines as the width needs (fonts differ by
+  // platform); the graph goes in the space below it.
+  const QString caption =
+      assignment_ ? QStringLiteral("Most likely assignment: white ↑ (0), dark ↓ (1); "
+                                   "dotted = unsatisfied coupling")
+                  : QStringLiteral("blue J < 0 (aligns), orange J > 0; width ∝ |J|");
+  const QRectF caption_box =
+      painter.boundingRect(QRectF(4, 2, std::max(10, width() - 8), height()),
+                           Qt::AlignLeft | Qt::TextWordWrap, caption);
+  const QRectF graph_area(0, caption_box.bottom() + 4, width(),
+                          std::max(10.0, height() - caption_box.bottom() - 4));
+  const QPointF center = graph_area.center();
+  const double radius = std::min(graph_area.width(), graph_area.height()) * 0.38;
   auto position = [&](int spin) {
     const double angle = -std::numbers::pi / 2 + 2 * std::numbers::pi * spin / spins;
     return center + QPointF(std::cos(angle), std::sin(angle)) * radius;
@@ -122,10 +133,7 @@ void ProblemGraph::paintEvent(QPaintEvent* /*event*/) {
                      Qt::AlignCenter, QString::number(spin));
   }
   painter.setPen(QColor(90, 90, 90));
-  painter.drawText(QRectF(4, 2, width() - 8, 32), Qt::AlignLeft | Qt::TextWordWrap,
-                   assignment_ ? QStringLiteral("Most likely assignment: white ↑ (0), dark ↓ (1); "
-                                                "dotted = unsatisfied coupling")
-                               : QStringLiteral("blue J < 0 (aligns), orange J > 0; width ∝ |J|"));
+  painter.drawText(caption_box, Qt::AlignLeft | Qt::TextWordWrap, caption);
 }
 
 // ---------------------------------------------------------- ScheduleEditor

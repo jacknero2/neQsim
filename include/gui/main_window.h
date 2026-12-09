@@ -49,7 +49,9 @@ class MainWindow : public QMainWindow {
  public:
   explicit MainWindow(QWidget* parent = nullptr);
 
-  // Opens a file; examples open as untitled copies so they stay pristine.
+  // Opens a file. A gallery example opens as the user's own copy in
+  // Documents/neQsim/Examples (see ExampleWorkingCopy); `as_copy` opens
+  // any other file as an untitled copy (a run record's program).
   bool OpenFile(const QString& path, bool as_copy = false);
   void NewFile();
 

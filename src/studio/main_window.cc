@@ -622,6 +622,7 @@ void MainWindow::ConnectSignals() {
 
 void MainWindow::SetDocument(const QString& text, const QString& path,
                              const QString& base_directory, const QString& title) {
+  results_->ResetRunCount();
   controller_->StopStepping();
   circuit_->SetExecutionMarker(-1);
   HideSteppedState();
@@ -645,7 +646,22 @@ void MainWindow::NewFile() {
               QStringLiteral("Untitled"));
 }
 
-bool MainWindow::OpenFile(const QString& path, bool as_copy) {
+bool MainWindow::OpenFile(const QString& requested_path, bool as_copy) {
+  // A gallery example opens as the user's own copy of it, like any other
+  // file; the gallery itself stays unchanged (and is read-only once
+  // installed).
+  QString path = requested_path;
+  const QString examples = ExamplesDirectory();
+  if (!examples.isEmpty() &&
+      QFileInfo(requested_path).absoluteDir().canonicalPath() == examples) {
+    const QString copy = ExampleWorkingCopy(requested_path);
+    if (!copy.isEmpty()) {
+      path = copy;
+      as_copy = false;
+    } else {
+      as_copy = true;  // Documents cannot be written: an untitled copy.
+    }
+  }
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
     QMessageBox::warning(this, QStringLiteral("Cannot open"),
@@ -654,9 +670,6 @@ bool MainWindow::OpenFile(const QString& path, bool as_copy) {
   }
   const QString text = QString::fromUtf8(file.readAll());
   const QFileInfo info(path);
-  // The gallery stays pristine (and may be read-only once installed).
-  const QString examples = ExamplesDirectory();
-  if (!examples.isEmpty() && info.absoluteDir().canonicalPath() == examples) as_copy = true;
   if (as_copy) {
     SetDocument(text, QString(), info.absolutePath(),
                 info.completeBaseName() + QStringLiteral(" (copy; save to keep it)"));

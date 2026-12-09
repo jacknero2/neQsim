@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
+#include <QStandardPaths>
 
 namespace neqsim::gui {
 
@@ -41,6 +42,27 @@ QString ExamplesDirectory() {
     if (QDir(candidate).exists()) return QDir(candidate).canonicalPath();
   }
   return QString();
+}
+
+QString ExampleWorkingCopy(const QString& gallery_path) {
+  const QString documents =
+      QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+  if (documents.isEmpty()) return QString();
+  const QString folder = documents + QStringLiteral("/neQsim/Examples");
+  if (!QDir().mkpath(folder)) return QString();
+  // Every file of the gallery, so examples that read data files (edge
+  // lists, matrices) find them next to them.
+  const QDir gallery = QFileInfo(gallery_path).absoluteDir();
+  for (const QFileInfo& file : gallery.entryInfoList(QDir::Files)) {
+    const QString destination = folder + QStringLiteral("/") + file.fileName();
+    if (QFileInfo::exists(destination)) continue;
+    if (!QFile::copy(file.absoluteFilePath(), destination)) continue;
+    // Installed galleries are read-only; the copies must not be.
+    QFile::setPermissions(destination, QFile::permissions(destination) |
+                                           QFileDevice::WriteOwner | QFileDevice::ReadOwner);
+  }
+  const QString copy = folder + QStringLiteral("/") + QFileInfo(gallery_path).fileName();
+  return QFileInfo::exists(copy) ? copy : QString();
 }
 
 ProjectPanel::ProjectPanel(QWidget* parent) : QTreeWidget(parent) {

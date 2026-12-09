@@ -13,6 +13,13 @@ namespace neqsim::gui {
 // the source tree during development. Empty if not found.
 QString ExamplesDirectory();
 
+// The user's own copy of a gallery example, in Documents/neQsim/Examples,
+// so an example opens like any other file (saving, run records, Compare).
+// The first call copies the gallery's files there; a copy that already
+// exists is never overwritten, so edits are kept. Empty if the folder
+// cannot be written.
+QString ExampleWorkingCopy(const QString& gallery_path);
+
 class ProjectPanel : public QTreeWidget {
   Q_OBJECT
 

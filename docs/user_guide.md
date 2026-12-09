@@ -45,7 +45,10 @@ word under the cursor.
 - **Project** panel: the example gallery, the programs in the open
   file's folder, and its saved runs.
 
-Examples open as untitled copies; save one (Ctrl+S) to make it yours.
+Opening an example opens your own copy of it, in
+`Documents/neQsim/Examples`: edit it, save it and keep a record of its runs
+like any other file. (The gallery itself never changes; delete a copy to get
+the original back.)
 
 ## Tutorial 1: watch entanglement happen (circuits and stepping)
 
