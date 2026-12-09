@@ -1,0 +1,41 @@
+neqsim 1
+# Graph colouring, as a QUBO (A. Lucas, "Ising formulations of many NP
+# problems", Front. Phys. 2, 5 (2014), section 6.1).
+#
+# Colour the 4 vertices of a square with one diagonal (edges 0-1, 1-2,
+# 2-3, 3-0, 0-2) with 3 colours so that joined vertices differ. One qubit
+# per vertex and colour: x_{v,c} = 1 when vertex v has colour c, qubit
+# 3v + c. The cost
+#   H = A Σ_v (1 - Σ_c x_{v,c})² + A Σ_edges Σ_c x_{u,c} x_{v,c}
+# is 0 exactly for a proper colouring: each vertex one colour, no edge
+# with both ends alike. Expanded (x² = x): -A on the diagonal, 2A between
+# a vertex's own colours, A between equal colours across an edge; the
+# constant 4A is left out, so a proper colouring has energy -4.
+#
+# Vertices 0 and 2 need different colours from each other and from 1 and
+# 3, so 1 and 3 share the third: 6 proper colourings, the 3! ways of
+# naming the colours. Read a measured string in groups of three, vertex 0
+# first: 100 010 001 010 is colours 0, 1, 2, 1.
+
+const A = 1
+
+problem qubo {
+  # Each vertex exactly one colour.
+  for v in [0:3] {
+    for c in [0:2] { entry 3 * v + c, 3 * v + c, -A }
+    for c in [0:1] { for d in [c + 1:2] { entry 3 * v + c, 3 * v + d, 2 * A } }
+  }
+  # Joined vertices not alike.
+  for c in [0:2] { entry 3 * 0 + c, 3 * 1 + c, A }   # edge 0-1
+  for c in [0:2] { entry 3 * 1 + c, 3 * 2 + c, A }   # edge 1-2
+  for c in [0:2] { entry 3 * 2 + c, 3 * 3 + c, A }   # edge 2-3
+  for c in [0:2] { entry 3 * 3 + c, 3 * 0 + c, A }   # edge 3-0
+  for c in [0:2] { entry 3 * 0 + c, 3 * 2 + c, A }   # edge 0-2
+}
+
+anneal { time = T }
+sweep T in [2, 8, 32]
+
+measure q shots 1000
+report success_probability, ground_energy, most_likely_energy
+run { seed = 14 }

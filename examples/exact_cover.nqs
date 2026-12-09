@@ -1,0 +1,44 @@
+neqsim 1
+# Exact cover, as a QUBO (A. Lucas, "Ising formulations of many NP
+# problems", Front. Phys. 2, 5 (2014), section 4.1).
+#
+# Pick some of the subsets below so that every element 0..6 is in exactly
+# one picked subset. x_i = 1 when subset i is picked. The cost
+#   H = A Σ_elements (1 - Σ_{subsets i holding it} x_i)²
+# is 0 exactly for an exact cover. Expanded (x² = x): subset i gets
+# -A |V_i| on the diagonal, and two subsets sharing k elements get 2 A k;
+# the constant A |U| = 7 is left out, so an exact cover has energy -7.
+#
+#   V0 = {0, 2}   V1 = {1, 3}      V2 = {0, 3}   V3 = {1, 2, 5}
+#   V4 = {4, 6}   V5 = {5, 6}      V6 = {2, 3, 6}
+#
+# The only exact cover is V2, V3, V4 = {0, 3} + {1, 2, 5} + {4, 6},
+# measured as 0011100.
+
+const A = 1
+
+problem qubo {
+  # -A |V_i|: the size of each subset.
+  entry 0, 0, -2 * A; entry 1, 1, -2 * A; entry 2, 2, -2 * A; entry 3, 3, -3 * A
+  entry 4, 4, -2 * A; entry 5, 5, -2 * A; entry 6, 6, -3 * A
+  # 2 A k for subsets sharing k elements.
+  entry 0, 2, 2 * A   # V0, V2 share 0
+  entry 0, 3, 2 * A   # V0, V3 share 2
+  entry 0, 6, 2 * A   # V0, V6 share 2
+  entry 1, 2, 2 * A   # V1, V2 share 3
+  entry 1, 3, 2 * A   # V1, V3 share 1
+  entry 1, 6, 2 * A   # V1, V6 share 3
+  entry 2, 6, 2 * A   # V2, V6 share 3
+  entry 3, 5, 2 * A   # V3, V5 share 5
+  entry 3, 6, 2 * A   # V3, V6 share 2
+  entry 4, 5, 2 * A   # V4, V5 share 6
+  entry 4, 6, 2 * A   # V4, V6 share 6
+  entry 5, 6, 2 * A   # V5, V6 share 6
+}
+
+anneal { time = T }
+sweep T in [1, 4, 16]
+
+measure q shots 1000
+report success_probability, ground_energy, most_likely_energy
+run { seed = 13 }
