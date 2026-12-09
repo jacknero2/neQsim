@@ -90,6 +90,18 @@ inline HeapSlots AllocateSlots(std::size_t count) {
       ::operator new[](count * sizeof(Slot), std::align_val_t{alignof(Slot)})));
 }
 
+// Each OpenMP region below only calls a worker function, whose `omp for`
+// binds to the caller's region. In the dispatching build, Clang does not
+// give the function it outlines for a region the AVX2 target of the code
+// around it, so AVX values cannot be used inside the region itself; the
+// workers are ordinary functions, which do get it. They must not be
+// inlined back into the region.
+#if defined(_MSC_VER)
+#define NEQSIM_NOINLINE __declspec(noinline)
+#else
+#define NEQSIM_NOINLINE __attribute__((noinline))
+#endif
+
 // Base index of amplitude group `counter`: InsertZeroBits, unrolled when
 // the qubit count is known at compile time.
 template <std::size_t kFixedQubits>
@@ -119,17 +131,59 @@ std::size_t LocalOffset(std::size_t local_index, const QubitLayout& layout) {
   return offset;
 }
 
+// One thread's share of ApplyDenseAcrossGroups: every iteration processes
+// two adjacent groups, one per register half.
+template <std::size_t kFixedQubits>
+NEQSIM_NOINLINE void DenseAcrossGroupsWorker(const double* entries,
+                                             const std::size_t* offset_data,
+                                             Complex* data,
+                                             std::size_t group_pairs,
+                                             std::size_t dynamic_size,
+                                             const std::size_t* fixed_positions,
+                                             const QubitLayout& layout) {
+  constexpr std::size_t kFixedSize =
+      kFixedQubits == 0 ? 0 : std::size_t{1} << kFixedQubits;
+  const std::size_t size = kFixedSize != 0 ? kFixedSize : dynamic_size;
+  constexpr std::size_t kStackSlots = kFixedSize == 0 ? 1 : kFixedSize;
+  Slot stack_inputs[kStackSlots];
+  Slot stack_swapped[kStackSlots];
+  const HeapSlots heap_slots = AllocateSlots(kFixedSize == 0 ? 2 * size : 0);
+  Slot* inputs = kFixedSize == 0 ? heap_slots.get() : stack_inputs;
+  Slot* swapped = kFixedSize == 0 ? heap_slots.get() + size : stack_swapped;
+
+#pragma omp for schedule(static)
+  for (std::size_t group_pair = 0; group_pair < group_pairs; ++group_pair) {
+    Complex* base =
+        data + GroupBase<kFixedQubits>(2 * group_pair, fixed_positions, layout);
+    for (std::size_t column = 0; column < size; ++column) {
+      inputs[column].value = LoadPair(base + offset_data[column]);
+      swapped[column].value = SwapParts(inputs[column].value);
+    }
+    for (std::size_t row = 0; row < size; ++row) {
+      const double* row_entries = entries + 2 * row * size;
+      __m256d real_sum = _mm256_setzero_pd();
+      __m256d imaginary_sum = _mm256_setzero_pd();
+      for (std::size_t column = 0; column < size; ++column) {
+        real_sum =
+            _mm256_fmadd_pd(_mm256_broadcast_sd(row_entries + 2 * column),
+                            inputs[column].value, real_sum);
+        imaginary_sum = _mm256_fmadd_pd(
+            _mm256_broadcast_sd(row_entries + 2 * column + 1),
+            swapped[column].value, imaginary_sum);
+      }
+      StorePair(base + offset_data[row],
+                _mm256_addsub_pd(real_sum, imaginary_sum));
+    }
+  }
+}
+
 // Dense k-qubit kernel for operators that do not act on bit position 0.
-// Each iteration processes two adjacent groups, one per register half.
 // kFixedQubits is k when known at compile time (1 to 4), or 0 for any k;
 // a nonzero value gives every loop a constant trip count, so it unrolls.
 template <std::size_t kFixedQubits>
 void ApplyDenseAcrossGroups(const Matrix& matrix, const QubitLayout& layout,
                             StateVector* amplitudes) {
-  constexpr std::size_t kFixedSize =
-      kFixedQubits == 0 ? 0 : std::size_t{1} << kFixedQubits;
   const std::size_t dynamic_size = matrix.rows();
-
   std::vector<std::size_t> offsets(dynamic_size);
   for (std::size_t m = 0; m < dynamic_size; ++m) {
     offsets[m] = LocalOffset(m, layout);
@@ -138,7 +192,6 @@ void ApplyDenseAcrossGroups(const Matrix& matrix, const QubitLayout& layout,
   for (std::size_t j = 0; j < kFixedQubits; ++j) {
     fixed_positions[j] = static_cast<std::size_t>(layout.sorted_positions[j]);
   }
-
   const double* entries = AsDoubles(matrix.entries().data());
   const std::size_t* offset_data = offsets.data();
   Complex* data = amplitudes->data();
@@ -146,41 +199,63 @@ void ApplyDenseAcrossGroups(const Matrix& matrix, const QubitLayout& layout,
   const std::size_t group_pairs = groups / 2;
 
 #pragma omp parallel if (groups >= kParallelThreshold)
-  {
-    // Set inside the parallel region: OpenMP passes outside variables by
-    // pointer, so this keeps the trip count visible as a constant.
-    const std::size_t size = kFixedSize != 0 ? kFixedSize : dynamic_size;
-    constexpr std::size_t kStackSlots = kFixedSize == 0 ? 1 : kFixedSize;
-    Slot stack_inputs[kStackSlots];
-    Slot stack_swapped[kStackSlots];
-    const HeapSlots heap_slots = AllocateSlots(kFixedSize == 0 ? 2 * size : 0);
-    Slot* inputs = kFixedSize == 0 ? heap_slots.get() : stack_inputs;
-    Slot* swapped = kFixedSize == 0 ? heap_slots.get() + size : stack_swapped;
+  DenseAcrossGroupsWorker<kFixedQubits>(entries, offset_data, data, group_pairs,
+                                        dynamic_size, fixed_positions, layout);
+}
+
+// Matrix entries M(row, m) = a + bi and M(row, m') = a' + b'i that multiply
+// one column pair, laid out to match a register holding [x_m, x_m'].
+struct alignas(32) PairCoefficients {
+  double real[4];       // [a, a, a', a']
+  double imaginary[4];  // [b, b, b', b']
+};
+
+// One thread's share of ApplyDenseWithinGroup.
+template <std::size_t kFixedQubits>
+NEQSIM_NOINLINE void DenseWithinGroupWorker(
+    const PairCoefficients* coefficient_data, const std::size_t* offset_data,
+    const std::size_t* first_data, Complex* data, std::size_t groups,
+    std::size_t dynamic_half, std::size_t pair_bit,
+    const std::size_t* fixed_positions, const QubitLayout& layout) {
+  constexpr std::size_t kFixedHalf =
+      kFixedQubits == 0 ? 0 : std::size_t{1} << (kFixedQubits - 1);
+  const std::size_t half = kFixedHalf != 0 ? kFixedHalf : dynamic_half;
+  constexpr std::size_t kStackSlots = kFixedHalf == 0 ? 1 : kFixedHalf;
+  Slot stack_inputs[kStackSlots];
+  Slot stack_swapped[kStackSlots];
+  const HeapSlots heap_slots = AllocateSlots(kFixedHalf == 0 ? 2 * half : 0);
+  Slot* inputs = kFixedHalf == 0 ? heap_slots.get() : stack_inputs;
+  Slot* swapped = kFixedHalf == 0 ? heap_slots.get() + half : stack_swapped;
+
+  // Row `row` summed over all column pairs, still split across halves.
+  auto row_sum = [&](std::size_t row) {
+    const PairCoefficients* row_coefficients = coefficient_data + row * half;
+    __m256d real_sum = _mm256_setzero_pd();
+    __m256d imaginary_sum = _mm256_setzero_pd();
+    for (std::size_t c = 0; c < half; ++c) {
+      real_sum = _mm256_fmadd_pd(_mm256_load_pd(row_coefficients[c].real),
+                                 inputs[c].value, real_sum);
+      imaginary_sum =
+          _mm256_fmadd_pd(_mm256_load_pd(row_coefficients[c].imaginary),
+                          swapped[c].value, imaginary_sum);
+    }
+    return _mm256_addsub_pd(real_sum, imaginary_sum);
+  };
 
 #pragma omp for schedule(static)
-    for (std::size_t group_pair = 0; group_pair < group_pairs; ++group_pair) {
-      Complex* base =
-          data + GroupBase<kFixedQubits>(2 * group_pair, fixed_positions,
-                                         layout);
-      for (std::size_t column = 0; column < size; ++column) {
-        inputs[column].value = LoadPair(base + offset_data[column]);
-        swapped[column].value = SwapParts(inputs[column].value);
-      }
-      for (std::size_t row = 0; row < size; ++row) {
-        const double* row_entries = entries + 2 * row * size;
-        __m256d real_sum = _mm256_setzero_pd();
-        __m256d imaginary_sum = _mm256_setzero_pd();
-        for (std::size_t column = 0; column < size; ++column) {
-          real_sum =
-              _mm256_fmadd_pd(_mm256_broadcast_sd(row_entries + 2 * column),
-                              inputs[column].value, real_sum);
-          imaginary_sum = _mm256_fmadd_pd(
-              _mm256_broadcast_sd(row_entries + 2 * column + 1),
-              swapped[column].value, imaginary_sum);
-        }
-        StorePair(base + offset_data[row],
-                  _mm256_addsub_pd(real_sum, imaginary_sum));
-      }
+  for (std::size_t group = 0; group < groups; ++group) {
+    Complex* base =
+        data + GroupBase<kFixedQubits>(group, fixed_positions, layout);
+    for (std::size_t c = 0; c < half; ++c) {
+      inputs[c].value = LoadPair(base + offset_data[c]);
+      swapped[c].value = SwapParts(inputs[c].value);
+    }
+    for (std::size_t h = 0; h < half; ++h) {
+      const __m256d first = row_sum(first_data[h]);
+      const __m256d second = row_sum(first_data[h] | pair_bit);
+      StorePair(base + offset_data[h],
+                _mm256_add_pd(_mm256_permute2f128_pd(first, second, 0x20),
+                              _mm256_permute2f128_pd(first, second, 0x31)));
     }
   }
 }
@@ -197,8 +272,6 @@ void ApplyDenseAcrossGroups(const Matrix& matrix, const QubitLayout& layout,
 template <std::size_t kFixedQubits>
 void ApplyDenseWithinGroup(const Matrix& matrix, const QubitLayout& layout,
                            StateVector* amplitudes) {
-  constexpr std::size_t kFixedHalf =
-      kFixedQubits == 0 ? 0 : std::size_t{1} << (kFixedQubits - 1);
   const std::size_t qubit_count = layout.bit_values.size();
   const std::size_t size = matrix.rows();
   const std::size_t dynamic_half = size / 2;
@@ -220,13 +293,7 @@ void ApplyDenseWithinGroup(const Matrix& matrix, const QubitLayout& layout,
     first_of_pair[h] = ((h - low_bits) << 1) | low_bits;
     offsets[h] = LocalOffset(first_of_pair[h], layout);
   }
-  // coefficients[row * half + c]: the entries M(row, m) = a + bi and
-  // M(row, m') = a' + b'i that multiply column pair c, laid out to match
-  // a register holding [x_m, x_m'].
-  struct alignas(32) PairCoefficients {
-    double real[4];       // [a, a, a', a']
-    double imaginary[4];  // [b, b, b', b']
-  };
+  // coefficients[row * half + c]: the entries that multiply column pair c.
   std::vector<PairCoefficients> coefficients(size * dynamic_half);
   for (std::size_t row = 0; row < size; ++row) {
     for (std::size_t c = 0; c < dynamic_half; ++c) {
@@ -242,56 +309,12 @@ void ApplyDenseWithinGroup(const Matrix& matrix, const QubitLayout& layout,
     fixed_positions[j] = static_cast<std::size_t>(layout.sorted_positions[j]);
   }
 
-  const PairCoefficients* coefficient_data = coefficients.data();
-  const std::size_t* offset_data = offsets.data();
-  const std::size_t* first_data = first_of_pair.data();
-  Complex* data = amplitudes->data();
   const std::size_t groups = amplitudes->size() / size;
-
 #pragma omp parallel if (groups >= kParallelThreshold)
-  {
-    // Set inside the parallel region, as in ApplyDenseAcrossGroups.
-    const std::size_t half = kFixedHalf != 0 ? kFixedHalf : dynamic_half;
-    constexpr std::size_t kStackSlots = kFixedHalf == 0 ? 1 : kFixedHalf;
-    Slot stack_inputs[kStackSlots];
-    Slot stack_swapped[kStackSlots];
-    const HeapSlots heap_slots = AllocateSlots(kFixedHalf == 0 ? 2 * half : 0);
-    Slot* inputs = kFixedHalf == 0 ? heap_slots.get() : stack_inputs;
-    Slot* swapped = kFixedHalf == 0 ? heap_slots.get() + half : stack_swapped;
-
-    // Row `row` summed over all column pairs, still split across halves.
-    auto row_sum = [&](std::size_t row) {
-      const PairCoefficients* row_coefficients =
-          coefficient_data + row * half;
-      __m256d real_sum = _mm256_setzero_pd();
-      __m256d imaginary_sum = _mm256_setzero_pd();
-      for (std::size_t c = 0; c < half; ++c) {
-        real_sum = _mm256_fmadd_pd(_mm256_load_pd(row_coefficients[c].real),
-                                   inputs[c].value, real_sum);
-        imaginary_sum =
-            _mm256_fmadd_pd(_mm256_load_pd(row_coefficients[c].imaginary),
-                            swapped[c].value, imaginary_sum);
-      }
-      return _mm256_addsub_pd(real_sum, imaginary_sum);
-    };
-
-#pragma omp for schedule(static)
-    for (std::size_t group = 0; group < groups; ++group) {
-      Complex* base =
-          data + GroupBase<kFixedQubits>(group, fixed_positions, layout);
-      for (std::size_t c = 0; c < half; ++c) {
-        inputs[c].value = LoadPair(base + offset_data[c]);
-        swapped[c].value = SwapParts(inputs[c].value);
-      }
-      for (std::size_t h = 0; h < half; ++h) {
-        const __m256d first = row_sum(first_data[h]);
-        const __m256d second = row_sum(first_data[h] | pair_bit);
-        StorePair(base + offset_data[h],
-                  _mm256_add_pd(_mm256_permute2f128_pd(first, second, 0x20),
-                                _mm256_permute2f128_pd(first, second, 0x31)));
-      }
-    }
-  }
+  DenseWithinGroupWorker<kFixedQubits>(
+      coefficients.data(), offsets.data(), first_of_pair.data(),
+      amplitudes->data(), groups, dynamic_half, pair_bit, fixed_positions,
+      layout);
 }
 
 // Dense kernel for kFixedQubits qubits (0: any count), by memory layout.
@@ -337,13 +360,9 @@ inline std::size_t ExtractBits(std::size_t value, std::size_t mask) {
 // have different phases, at adjacent packed indices; otherwise they share
 // one phase, which is broadcast to both halves of the register.
 template <bool kTouchesBitZero>
-void ApplyPackedDiagonal(const std::vector<Complex>& packed_phases,
-                         std::size_t mask, StateVector* amplitudes) {
-  const Complex* phases = packed_phases.data();
-  double* data = AsDoubles(amplitudes->data());
-  const std::size_t pairs = amplitudes->size() / 2;
-
-#pragma omp parallel for schedule(static) if (pairs >= kParallelThreshold)
+NEQSIM_NOINLINE void PackedDiagonalWorker(const Complex* phases, std::size_t mask,
+                                          double* data, std::size_t pairs) {
+#pragma omp for schedule(static)
   for (std::size_t pair = 0; pair < pairs; ++pair) {
     const std::size_t packed = ExtractBits(2 * pair, mask);
     __m256d phase;
@@ -359,11 +378,66 @@ void ApplyPackedDiagonal(const std::vector<Complex>& packed_phases,
   }
 }
 
+template <bool kTouchesBitZero>
+void ApplyPackedDiagonal(const std::vector<Complex>& packed_phases,
+                         std::size_t mask, StateVector* amplitudes) {
+  const std::size_t pairs = amplitudes->size() / 2;
+#pragma omp parallel if (pairs >= kParallelThreshold)
+  PackedDiagonalWorker<kTouchesBitZero>(packed_phases.data(), mask,
+                                        AsDoubles(amplitudes->data()), pairs);
+}
+
 // Sum of the four elements of `value`.
 inline double SumElements(__m256d value) {
   alignas(32) double elements[4];
   _mm256_store_pd(elements, value);
   return (elements[0] + elements[1]) + (elements[2] + elements[3]);
+}
+
+// One thread's share of SimdInnerProduct. conj(l) * r = (lr rr + li ri) +
+// (lr ri - li rr)i: `direct` collects l * r element-wise and `crossed`
+// collects l * swap(r).
+NEQSIM_NOINLINE Complex InnerProductWorker(const double* left_data,
+                                           const double* right_data,
+                                           std::size_t pairs) {
+  __m256d direct = _mm256_setzero_pd();
+  __m256d crossed = _mm256_setzero_pd();
+#pragma omp for schedule(static)
+  for (std::size_t pair = 0; pair < pairs; ++pair) {
+    const __m256d l = _mm256_loadu_pd(left_data + 4 * pair);
+    const __m256d r = _mm256_loadu_pd(right_data + 4 * pair);
+    direct = _mm256_fmadd_pd(l, r, direct);
+    crossed = _mm256_fmadd_pd(l, _mm256_permute_pd(r, 0b0101), crossed);
+  }
+  alignas(32) double crossed_elements[4];
+  _mm256_store_pd(crossed_elements, crossed);
+  return {SumElements(direct), (crossed_elements[0] - crossed_elements[1]) +
+                                   (crossed_elements[2] - crossed_elements[3])};
+}
+
+// One thread's share of SimdSquaredNorm.
+NEQSIM_NOINLINE double SquaredNormWorker(const double* data, std::size_t pairs) {
+  __m256d squares = _mm256_setzero_pd();
+#pragma omp for schedule(static)
+  for (std::size_t pair = 0; pair < pairs; ++pair) {
+    const __m256d value = _mm256_loadu_pd(data + 4 * pair);
+    squares = _mm256_fmadd_pd(value, value, squares);
+  }
+  return SumElements(squares);
+}
+
+// One thread's share of SimdSquaredMagnitudes.
+NEQSIM_NOINLINE void SquaredMagnitudesWorker(const double* data, double* output,
+                                             std::size_t quads) {
+#pragma omp for schedule(static)
+  for (std::size_t quad = 0; quad < quads; ++quad) {
+    const __m256d first = _mm256_loadu_pd(data + 8 * quad);
+    const __m256d second = _mm256_loadu_pd(data + 8 * quad + 4);
+    // hadd gives [|x0|², |x2|², |x1|², |x3|²]; the permute restores order.
+    const __m256d sums = _mm256_hadd_pd(_mm256_mul_pd(first, first),
+                                        _mm256_mul_pd(second, second));
+    _mm256_storeu_pd(output + 4 * quad, _mm256_permute4x64_pd(sums, 0xD8));
+  }
 }
 
 }  // namespace
@@ -424,26 +498,12 @@ Complex SimdInnerProduct(const StateVector& left, const StateVector& right) {
   const double* right_data = AsDoubles(right.data());
   double real_sum = 0.0;
   double imaginary_sum = 0.0;
-
-  // conj(l) * r = (lr rr + li ri) + (lr ri - li rr)i. `direct` collects
-  // l * r element-wise and `crossed` collects l * swap(r).
 #pragma omp parallel if (size >= kParallelThreshold) \
     reduction(+ : real_sum, imaginary_sum)
   {
-    __m256d direct = _mm256_setzero_pd();
-    __m256d crossed = _mm256_setzero_pd();
-#pragma omp for schedule(static)
-    for (std::size_t pair = 0; pair < pairs; ++pair) {
-      const __m256d l = _mm256_loadu_pd(left_data + 4 * pair);
-      const __m256d r = _mm256_loadu_pd(right_data + 4 * pair);
-      direct = _mm256_fmadd_pd(l, r, direct);
-      crossed = _mm256_fmadd_pd(l, _mm256_permute_pd(r, 0b0101), crossed);
-    }
-    alignas(32) double crossed_elements[4];
-    _mm256_store_pd(crossed_elements, crossed);
-    real_sum += SumElements(direct);
-    imaginary_sum += (crossed_elements[0] - crossed_elements[1]) +
-                     (crossed_elements[2] - crossed_elements[3]);
+    const Complex part = InnerProductWorker(left_data, right_data, pairs);
+    real_sum += part.real();
+    imaginary_sum += part.imag();
   }
   if (size % 2 != 0) {
     const Complex term = std::conj(left[size - 1]) * right[size - 1];
@@ -455,19 +515,10 @@ Complex SimdInnerProduct(const StateVector& left, const StateVector& right) {
 
 double SimdSquaredNorm(const StateVector& amplitudes) {
   const std::size_t size = amplitudes.size();
-  const std::size_t pairs = size / 2;
   const double* data = AsDoubles(amplitudes.data());
   double sum = 0.0;
 #pragma omp parallel if (size >= kParallelThreshold) reduction(+ : sum)
-  {
-    __m256d squares = _mm256_setzero_pd();
-#pragma omp for schedule(static)
-    for (std::size_t pair = 0; pair < pairs; ++pair) {
-      const __m256d value = _mm256_loadu_pd(data + 4 * pair);
-      squares = _mm256_fmadd_pd(value, value, squares);
-    }
-    sum += SumElements(squares);
-  }
+  sum += SquaredNormWorker(data, size / 2);
   if (size % 2 != 0) sum += std::norm(amplitudes[size - 1]);
   return sum;
 }
@@ -475,19 +526,9 @@ double SimdSquaredNorm(const StateVector& amplitudes) {
 std::vector<double> SimdSquaredMagnitudes(const StateVector& amplitudes) {
   const std::size_t size = amplitudes.size();
   const std::size_t quads = size / 4;
-  const double* data = AsDoubles(amplitudes.data());
   std::vector<double> magnitudes(size);
-  double* output = magnitudes.data();
-
-#pragma omp parallel for schedule(static) if (size >= kParallelThreshold)
-  for (std::size_t quad = 0; quad < quads; ++quad) {
-    const __m256d first = _mm256_loadu_pd(data + 8 * quad);
-    const __m256d second = _mm256_loadu_pd(data + 8 * quad + 4);
-    // hadd gives [|x0|², |x2|², |x1|², |x3|²]; the permute restores order.
-    const __m256d sums = _mm256_hadd_pd(_mm256_mul_pd(first, first),
-                                        _mm256_mul_pd(second, second));
-    _mm256_storeu_pd(output + 4 * quad, _mm256_permute4x64_pd(sums, 0xD8));
-  }
+#pragma omp parallel if (size >= kParallelThreshold)
+  SquaredMagnitudesWorker(AsDoubles(amplitudes.data()), magnitudes.data(), quads);
   for (std::size_t i = 4 * quads; i < size; ++i) {
     magnitudes[i] = std::norm(amplitudes[i]);
   }

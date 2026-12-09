@@ -29,9 +29,11 @@ using quantum::QuantumState;
 
 constexpr double kPi = std::numbers::pi;
 
-std::string Format(const char* format, double a, double b = 0.0) {
-  char buffer[160];
-  std::snprintf(buffer, sizeof(buffer), format, a, b);
+// printf-style formatting of numbers for the result details.
+template <typename... Numbers>
+std::string Format(const char* format, Numbers... numbers) {
+  char buffer[320];
+  std::snprintf(buffer, sizeof(buffer), format, static_cast<double>(numbers)...);
   return buffer;
 }
 
@@ -260,15 +262,27 @@ SelfTestResult CheckTrotterRates() {
         trotter.state().amplitudes(), exact.state().amplitudes()));
     return std::sqrt(std::max(0.0, 2 - 2 * overlap));
   };
-  const double first = error_at(16, quantum::TrotterOrder::kFirst) /
-                       error_at(32, quantum::TrotterOrder::kFirst);
-  const double second = error_at(16, quantum::TrotterOrder::kSecond) /
-                        error_at(32, quantum::TrotterOrder::kSecond);
+  const double first_coarse = error_at(16, quantum::TrotterOrder::kFirst);
+  const double first_fine = error_at(32, quantum::TrotterOrder::kFirst);
+  const double second_coarse = error_at(16, quantum::TrotterOrder::kSecond);
+  const double second_fine = error_at(32, quantum::TrotterOrder::kSecond);
+  const double first = first_coarse / first_fine;
+  const double second = second_coarse / second_fine;
   result.passed = std::abs(first - 2) < 0.3 && std::abs(second - 4) < 0.6;
   result.detail = Format(
-      "doubling M divides the error by %.2f (first order, expect 2) and "
-      "%.2f (second order, expect 4)",
-      first, second);
+      "doubling M divides the error by %.2f (first order, expect 2: %.2e to "
+      "%.2e) and %.2f (second order, expect 4: %.2e to %.2e)",
+      first, first_coarse, first_fine, second, second_coarse, second_fine);
+  if (!result.passed && quantum::ActiveKernelBackend() == quantum::KernelBackend::kSimd) {
+    // Say whether the scalar kernels agree, to tell a kernel fault from a
+    // fault elsewhere.
+    quantum::SetKernelBackend(quantum::KernelBackend::kScalar);
+    const double scalar_coarse = error_at(16, quantum::TrotterOrder::kSecond);
+    const double scalar_fine = error_at(32, quantum::TrotterOrder::kSecond);
+    quantum::SetKernelBackend(quantum::KernelBackend::kSimd);
+    result.detail += Format("; with scalar kernels, second order %.2e to %.2e",
+                            scalar_coarse, scalar_fine);
+  }
   return result;
 }
 
