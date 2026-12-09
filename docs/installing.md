@@ -20,10 +20,20 @@ The `.zip` is the same files without an installer: unzip anywhere and run
 Open `neqsim-<version>-macOS-arm64.dmg` (Apple silicon) or `…-x64.dmg`
 (Intel) and drag **neQsim Studio** into Applications.
 
-The application is signed ad hoc, not notarized by Apple, so the first time
-macOS refuses to open it: right-click it in Applications, choose **Open**,
-then **Open** again (or *System Settings > Privacy & Security > Open
-Anyway*). After that it opens normally.
+The application is not notarized by Apple (that needs a paid Apple
+Developer ID), so the first time macOS says it "could not verify" the app
+and refuses to open it. Click **Done**, then either:
+
+- open *System Settings > Privacy & Security*, scroll down to the message
+  about "neQsim Studio.app", click **Open Anyway** and confirm; or
+- run once in Terminal:
+
+  ```
+  xattr -dr com.apple.quarantine "/Applications/neQsim Studio.app"
+  ```
+
+After that it opens normally. (On macOS 14 and earlier, right-clicking the
+app and choosing **Open** also works; macOS 15 removed that.)
 
 To use the command-line tool from a terminal:
 
