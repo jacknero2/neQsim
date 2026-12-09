@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Registers .nqs experiment files, so they open in neQsim Studio. -->
+<!-- Registers .nqs program files, so they open in neQsim Studio. -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="text/x-neqsim">
     <sub-class-of type="text/plain"/>
-    <comment>neQsim experiment</comment>
+    <comment>neQsim program</comment>
     <icon name="neqsim-studio"/>
     <glob pattern="*.nqs"/>
     <magic priority="50">

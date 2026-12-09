@@ -106,7 +106,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
   "Quantum circuit and quantum annealing simulator (neQsim Studio and the neqsim tool)")
 string(CONCAT CPACK_PACKAGE_DESCRIPTION
   "neQsim simulates quantum circuits and quantum annealing on a state vector, "
-  "with fused, vectorized kernels. neQsim Studio edits experiment files (.nqs, "
+  "with fused, vectorized kernels. neQsim Studio edits program files (.nqs, "
   "with OpenQASM 3 gate syntax) beside a live circuit diagram, runs them, and "
   "shows states, results with error bars, numerical diagnostics and a "
   "convergence check. The neqsim command-line tool runs the same files.")
@@ -143,14 +143,14 @@ if(WIN32)
   set(CPACK_NSIS_EXECUTABLES_DIRECTORY "bin")
   # Open .nqs files with neQsim Studio.
   set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS "
-    WriteRegStr HKCR '.nqs' '' 'neQsim.Experiment'
-    WriteRegStr HKCR 'neQsim.Experiment' '' 'neQsim experiment'
-    WriteRegStr HKCR 'neQsim.Experiment\\\\DefaultIcon' '' '$INSTDIR\\\\bin\\\\neqsim-studio.exe,0'
-    WriteRegStr HKCR 'neQsim.Experiment\\\\shell\\\\open\\\\command' '' '\\\"$INSTDIR\\\\bin\\\\neqsim-studio.exe\\\" \\\"%1\\\"'
+    WriteRegStr HKCR '.nqs' '' 'neQsim.Program'
+    WriteRegStr HKCR 'neQsim.Program' '' 'neQsim program'
+    WriteRegStr HKCR 'neQsim.Program\\\\DefaultIcon' '' '$INSTDIR\\\\bin\\\\neqsim-studio.exe,0'
+    WriteRegStr HKCR 'neQsim.Program\\\\shell\\\\open\\\\command' '' '\\\"$INSTDIR\\\\bin\\\\neqsim-studio.exe\\\" \\\"%1\\\"'
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ")
   set(CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "
-    DeleteRegKey HKCR 'neQsim.Experiment'
+    DeleteRegKey HKCR 'neQsim.Program'
     DeleteRegKey HKCR '.nqs'
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ")

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- neQsim Studio icon: a Bloch sphere with a state vector. -->
+<!-- neQsim Studio icon: a Bloch sphere with a state vector. The z axis
+     ends at the sphere's outline. The equator's dash pattern divides its
+     perimeter (352.91) into exactly 18 periods, offset so a dash is
+     centred at each end: the dashes are symmetric left-right and
+     top-bottom. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
@@ -13,8 +17,8 @@
   </defs>
   <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#background)"/>
   <circle cx="128" cy="132" r="80" fill="url(#sphere)" stroke="#ffffff" stroke-opacity="0.92" stroke-width="7"/>
-  <ellipse cx="128" cy="132" rx="80" ry="25" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="5" stroke-dasharray="11 8"/>
-  <line x1="128" y1="46" x2="128" y2="218" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4"/>
+  <ellipse cx="128" cy="132" rx="80" ry="25" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="5" stroke-dasharray="12 7.6062" stroke-dashoffset="6"/>
+  <line x1="128" y1="52" x2="128" y2="212" stroke="#ffffff" stroke-opacity="0.35" stroke-width="4"/>
   <line x1="128" y1="132" x2="180" y2="72" stroke="#ffb13b" stroke-width="11" stroke-linecap="round"/>
   <circle cx="180" cy="72" r="15" fill="#ffb13b"/>
   <circle cx="128" cy="132" r="8" fill="#ffffff"/>

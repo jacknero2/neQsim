@@ -34,14 +34,14 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>neQsim experiment</string>
+      <string>neQsim program</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Owner</string>
       <key>LSItemContentTypes</key>
       <array>
-        <string>org.neqsim.experiment</string>
+        <string>org.neqsim.program</string>
       </array>
     </dict>
     <dict>
@@ -61,9 +61,9 @@
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
-      <string>org.neqsim.experiment</string>
+      <string>org.neqsim.program</string>
       <key>UTTypeDescription</key>
-      <string>neQsim experiment</string>
+      <string>neQsim program</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.plain-text</string>
