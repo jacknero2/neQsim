@@ -1,6 +1,6 @@
-# The experiment file format (`.nqs`, version 1)
+# The program file format (`.nqs`, version 1)
 
-An experiment is one plain-text file. neQsim Studio edits it next to a live
+A program is one plain-text file. neQsim Studio edits it next to a live
 circuit diagram, and the `neqsim` command-line tool runs the same file, so a
 result can always be traced to the exact text that produced it (every run
 record keeps a copy). Gate statements use OpenQASM 3 syntax; plain OpenQASM 2
@@ -143,7 +143,7 @@ anneal {
 ```
 
 `steps_per_unit_time = k` is an alternative to `steps` (steps = ⌈kT⌉). File
-names are relative to the experiment's folder. Energies are reported with the
+names are relative to the program's folder. Energies are reported with the
 offset included; for MaxCut the energy is minus the cut weight.
 
 The status bar warns when a Trotter step is coarse (a rotation angle above
@@ -206,6 +206,6 @@ gates or random initial states) back out.
 ## Run records
 
 When a saved file is run, a folder `runs/<date>_<time>_<name>/` next to it
-receives `experiment.nqs` (the exact text), `record.json` (seeds, build,
+receives `program.nqs` (the exact text), `record.json` (seeds, build,
 machine, every metric and diagnostic), and `results.csv`,
 `statistics.csv`, `counts.csv` and `probabilities.csv`.

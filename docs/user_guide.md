@@ -2,7 +2,7 @@
 
 neQsim Studio runs quantum circuits and quantum annealing on your own
 computer, as an exact state-vector simulation (up to 28 qubits). You describe
-an experiment in a short text file; the window shows what that file means as
+a program in a short text file; the window shows what that file means as
 you type (the circuit diagram, the Hamiltonian, what a run will cost) and,
 after a run, the state, the results with their uncertainty, and the numbers
 that tell you whether to trust them.
@@ -10,27 +10,38 @@ that tell you whether to trust them.
 Install it from [installing.md](installing.md). The file format is in
 [nqs_format.md](nqs_format.md); *Help > Language reference* has a summary.
 
+The first time it opens, a **guided tour** walks through the window (*Help >
+Guided tour* repeats it). After that it opens on a **start page** (also
+*File > New*, Ctrl+N), like VS Code's: a new program, a new program from a
+QUBO (converted to an Ising problem for you), a new or existing folder,
+and recent files. **F1** opens the reference manual, a set of
+searchable manual pages ([docs/reference](reference/)), at the page for the
+word under the cursor.
+
 ![The main window](images/studio_circuit.png)
 
 ## The window
 
-- **Editor** (left): the experiment file. Errors are underlined where they
+- **Editor** (left): the program file. Errors are underlined where they
   are, with the message on hover and in the status bar. Ctrl+Space
   completes keywords, gates and functions.
-- **Circuit** tab: the circuit exactly as it will run, with loops unrolled,
-  custom gates as boxes, pauses as red lines, and an anneal as one block.
+- **Circuit** tab: the circuit as it will run: each loop drawn once, framed,
+  with an arrow back to its start (untick *Fold loops*, Ctrl+L, to unroll
+  it), custom gates as boxes (tick *Expand custom gates*, Ctrl+E, to see the
+  gates inside, framed with the gate's name), pauses as red lines, and an
+  anneal as one block.
   Click a gate to see it in the Inspector and its line in the editor;
   putting the cursor on a line highlights the gates it makes. Drag a gate
   from the palette onto a wire to add it to the file; select a gate and
   press Delete to remove its statement (Ctrl+Z undoes either).
 - **Inspector** (right): the selected gate's matrix, with its unitarity
-  checked (max |U†U − I|), or a summary of the experiment, including the
+  checked (max |U†U − I|), or a summary of the program, including the
   problem Hamiltonian of an anneal.
 - **Status bar**: the first problem in the file, then the cost of a run
   before you start it: qubits, memory, fused steps and an estimated time
   calibrated on this machine. A run that will not fit in memory is refused
   here, with the reason.
-- **Project** panel: the example gallery, the experiments in the open
+- **Project** panel: the example gallery, the programs in the open
   file's folder, and its saved runs.
 
 Examples open as untitled copies; save one (Ctrl+S) to make it yours.
@@ -39,8 +50,10 @@ Examples open as untitled copies; save one (Ctrl+S) to make it yours.
 
 Open **bell** from the Examples.
 
-1. Press **F10** (*Run > Step through*). The State tab shows the initial
-   state |00⟩, and a green line in the diagram shows where you are.
+1. Press **F10** (*Run > Step through*). A panel under the diagram shows
+   the initial state |00⟩ (the State tab shows it too), and a green line in
+   the diagram shows where you are. Stepping never takes you off the tab
+   you are on.
 2. Press **F10** again: the run stops at `pause "superposition"`. The
    *Amplitudes* table shows (|00⟩ + |10⟩)/√2, and in *Bloch vectors* qubit 0
    points along x with length 1: a pure state of its own.
@@ -72,7 +85,7 @@ Open **grover**. The file defines an `oracle` (marks |101⟩) and a
    fusion) and requires every number to agree to 10⁻¹⁰; the final states
    differ by about 10⁻¹⁶.
 
-## Tutorial 3: an annealing experiment, from gap to error bars
+## Tutorial 3: an annealing program, from gap to error bars
 
 Open **maxcut**: a 6-vertex graph, annealed for T = 1, 2, 4, 8, 16.
 
@@ -114,9 +127,9 @@ Running a saved file writes a record to a `runs/` folder next to it: the
 exact text that ran, the seed of every sweep point, the build and machine,
 and every result (JSON and CSV). The Compare tab lists them:
 
-- Select two records to see what differs: the experiment's fingerprint, the
+- Select two records to see what differs: the program's fingerprint, the
   build, the seeds, and every metric side by side.
-- *Rerun exactly* runs a record's own copy of the experiment again with its
+- *Rerun exactly* runs a record's own copy of the program again with its
   seeds, thread count and backend, then compares the two: on the same build
   every metric agrees digit for digit.
 
@@ -124,7 +137,7 @@ and every result (JSON and CSV). The Compare tab lists them:
 
 Right-click any plot (or use *Export plot…*) to save it as PDF, SVG, PNG,
 pgfplots LaTeX or CSV. Every figure is written with a CSV of the exact
-numbers next to it, and the provenance (experiment fingerprint, version,
+numbers next to it, and the provenance (program fingerprint, version,
 commit) in the file. A plot never drops points silently: values it cannot
 draw (not finite, or not positive on a log axis) are counted on the figure.
 *File > Export > Circuit diagram* writes the diagram as PDF, SVG, PNG or a
@@ -146,11 +159,11 @@ quantikz LaTeX file.
 The same files run without the window, for scripts and clusters:
 
 ```
-neqsim run experiment.nqs            # run, print results, save a record
-neqsim check experiment.nqs          # errors and the cost estimate only
-neqsim convergence experiment.nqs    # the convergence check
+neqsim run program.nqs            # run, print results, save a record
+neqsim check program.nqs          # errors and the cost estimate only
+neqsim convergence program.nqs    # the convergence check
 neqsim rerun runs/<record>           # repeat a saved run exactly
-neqsim export --qasm experiment.nqs  # OpenQASM 3
+neqsim export --qasm program.nqs  # OpenQASM 3
 neqsim selftest                      # known-answer checks
 neqsim version                       # build, CPU target, kernels, threads
 ```
@@ -165,6 +178,9 @@ Options: `--seed N`, `--threads N`, `--backend simd|scalar`, `--no-record`,
 |---|---|
 | F5 | run every sweep point |
 | F10 | step to the next pause |
+| F1 | reference manual (page for the word under the cursor) |
+| Ctrl+E | expand custom gates in the diagram |
+| Ctrl+L | fold loops in the diagram (on by default) |
 | Shift+F5 | stop |
 | Ctrl+F5 | convergence check |
 | Ctrl+Space | complete |

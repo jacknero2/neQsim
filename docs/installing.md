@@ -107,3 +107,13 @@ The GitHub Actions workflow in `.github/workflows/build.yml` builds and
 tests on Ubuntu 22.04 and 24.04, macOS (Apple silicon and Intel) and
 Windows, makes every installer and the AppImage, and attaches them to a
 release when a tag such as `v1.0.0` is pushed.
+
+## Third-party components
+
+neQsim Studio typesets formulas with
+[JKQTMathText](https://github.com/jkriege2/JKQtPlotter) (LGPL 2.1), which
+ships as a separate shared library next to the application (it may be
+replaced), and its XITS fonts (SIL Open Font License 1.1). Their licences
+are installed with the documentation; the sources are in
+`third_party/jkqtmathtext`.
+

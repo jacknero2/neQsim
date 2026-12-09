@@ -8,7 +8,7 @@ efficiently to the full state vector.
 ## neQsim Studio
 
 A desktop application for Windows, macOS and Linux, built on the same
-engine. An experiment is a short text file (OpenQASM 3 gate syntax plus
+engine. A program is a short text file (OpenQASM 3 gate syntax plus
 sweeps, annealing problems and schedules); the window shows the circuit
 exactly as it will run, checks gates numerically, estimates a run's cost
 before it starts, steps through pauses with Bloch vectors and entanglement
@@ -21,9 +21,11 @@ same files.
 - [Installing](docs/installing.md): installers for Windows (`.exe`), macOS
   (`.dmg`), Ubuntu (`.deb`) and any Linux (AppImage), and building from source.
 - [User guide](docs/user_guide.md): the window and three tutorials.
-- [Experiment file format](docs/nqs_format.md): the language reference.
+- [Program file format](docs/nqs_format.md): the language reference.
 - [Examples](examples/): Bell, GHZ, Grover, phase estimation, Landau–Zener,
-  MaxCut, spin-glass statistics, a custom schedule, and plain OpenQASM.
+  MaxCut, spin-glass statistics, a custom schedule, plain OpenQASM, and
+  NP problems as QUBOs after Lucas (2014): vertex cover, clique, exact
+  cover, graph colouring and the travelling salesman.
 
 The rest of this README covers the C++ library.
 
@@ -209,7 +211,7 @@ qubits are listed first, then targets.
 | `include/app/`, `src/app/` | Application core: the `.nqs` parser, builder, runner, analysis, cost estimates, run records |
 | `include/gui/`, `src/studio/` | neQsim Studio (Qt 6; built by CMake only) |
 | `src/neqsim/main.cc` | The `neqsim` command-line tool |
-| `examples/` | Example experiments (the application's gallery) |
+| `examples/` | Example programs (the application's gallery) |
 | `packaging/` | Icons, desktop integration and installer configuration |
 | `src/quantum/` | Library implementation |
 | `src/neqsim_demo/main.cc` | Basic demo |
