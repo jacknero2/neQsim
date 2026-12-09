@@ -148,7 +148,10 @@ CodeEditor::CodeEditor(QWidget* parent)
   font.setPointSize(std::max(font.pointSize(), 11));
   setFont(font);
   setTabStopDistance(fontMetrics().horizontalAdvance(' ') * 2);
-  setLineWrapMode(QPlainTextEdit::NoWrap);
+  // Long lines wrap at the edge, between words, so nothing is hidden past
+  // it (View > Wrap long lines turns this off).
+  setLineWrapMode(QPlainTextEdit::WidgetWidth);
+  setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
   setMouseTracking(true);
 
   std::set<QString> words;

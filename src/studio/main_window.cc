@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
 #include <QLabel>
@@ -26,6 +27,7 @@
 #include <QPdfWriter>
 #include <QProgressBar>
 #include <QRegularExpression>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSpinBox>
@@ -147,16 +149,59 @@ MainWindow::MainWindow(QWidget* parent)
   QSettings settings;
   restoreGeometry(settings.value(QStringLiteral("window/geometry")).toByteArray());
   restoreState(settings.value(QStringLiteral("window/state")).toByteArray());
-  if (!settings.contains(QStringLiteral("window/geometry"))) resize(1400, 860);
+  if (!settings.contains(QStringLiteral("window/geometry")) && screen()) {
+    // First launch: most of the screen it opens on, whatever its size.
+    resize(screen()->availableGeometry().size() * 0.85);
+  }
   NewFile();
 }
 
 // ------------------------------------------------------------------ layout
 
+namespace {
+
+// `page` in a scroll area: when the window is narrower than the page's
+// content needs, the page scrolls instead of pushing the window past the
+// screen (or a tiling window manager's tile), so every pane stays visible.
+// `characters` average characters of `widget`'s font, in pixels: minimum
+// widths follow the font in use (its size, the screen's density, the
+// user's settings) instead of being fixed numbers of pixels.
+int CharacterWidths(const QWidget* widget, int characters) {
+  return widget->fontMetrics().averageCharWidth() * characters;
+}
+
+// Whether the desktop is a tiling window manager, which draws no window
+// buttons of its own (i3, sway and the like).
+bool TilingWindowManager() {
+  static const QStringList kTiling = {QStringLiteral("i3"),     QStringLiteral("sway"),
+                                      QStringLiteral("hyprland"), QStringLiteral("bspwm"),
+                                      QStringLiteral("awesome"),  QStringLiteral("dwm"),
+                                      QStringLiteral("xmonad"),   QStringLiteral("qtile"),
+                                      QStringLiteral("herbstluftwm"), QStringLiteral("river")};
+  const QString desktop = (qEnvironmentVariable("XDG_CURRENT_DESKTOP") + QLatin1Char(':') +
+                           qEnvironmentVariable("DESKTOP_SESSION"))
+                              .toLower();
+  for (const QString& name : kTiling) {
+    if (desktop.split(QRegularExpression(QStringLiteral("[:/]"))).contains(name)) return true;
+  }
+  return false;
+}
+
+QWidget* Scrollable(QWidget* page) {
+  auto* scroll = new QScrollArea;
+  scroll->setWidget(page);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setMinimumWidth(CharacterWidths(page, 16));
+  return scroll;
+}
+
+}  // namespace
+
 void MainWindow::BuildLayout() {
   editor_ = new CodeEditor(this);
   // However the window is divided, the file stays readable.
-  editor_->setMinimumWidth(220);
+  editor_->setMinimumWidth(CharacterWidths(editor_, 24));
 
   tabs_ = new QTabWidget(this);
   auto* circuit_page = new QWidget(tabs_);
@@ -208,15 +253,15 @@ void MainWindow::BuildLayout() {
   circuit_splitter_->setStretchFactor(0, 1);
   circuit_splitter_->setStretchFactor(1, 1);
   circuit_layout->addWidget(circuit_splitter_, 1);
-  tabs_->addTab(circuit_page, QStringLiteral("Circuit"));
+  tabs_->addTab(Scrollable(circuit_page), QStringLiteral("Circuit"));
   annealing_ = new AnnealingView(tabs_);
-  tabs_->addTab(annealing_, QStringLiteral("Annealing"));
+  tabs_->addTab(Scrollable(annealing_), QStringLiteral("Annealing"));
   state_ = new StateView(tabs_);
-  tabs_->addTab(state_, QStringLiteral("State"));
+  tabs_->addTab(Scrollable(state_), QStringLiteral("State"));
   results_ = new ResultsView(tabs_);
-  tabs_->addTab(results_, QStringLiteral("Results"));
+  tabs_->addTab(Scrollable(results_), QStringLiteral("Results"));
   compare_ = new CompareView(tabs_);
-  tabs_->addTab(compare_, QStringLiteral("Compare"));
+  tabs_->addTab(Scrollable(compare_), QStringLiteral("Compare"));
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
 
@@ -233,16 +278,21 @@ void MainWindow::BuildLayout() {
   project_dock->setObjectName(QStringLiteral("project"));
   project_dock->setWidget(project_);
   // The side panels keep a usable width however the window is divided.
-  project_->setMinimumWidth(130);
+  project_->setMinimumWidth(CharacterWidths(project_, 16));
   addDockWidget(Qt::LeftDockWidgetArea, project_dock);
 
   inspector_ = new Inspector(this);
   auto* inspector_dock = new QDockWidget(QStringLiteral("Inspector"), this);
   inspector_dock->setObjectName(QStringLiteral("inspector"));
   inspector_dock->setWidget(inspector_);
-  inspector_->setMinimumWidth(200);
+  inspector_->setMinimumWidth(CharacterWidths(inspector_, 26));
   addDockWidget(Qt::RightDockWidgetArea, inspector_dock);
-  resizeDocks({project_dock, inspector_dock}, {200, 300}, Qt::Horizontal);
+  // Side panels as a share of the screen the window opens on.
+  const int screen_width = screen() ? screen()->availableGeometry().width() : 1400;
+  resizeDocks({project_dock, inspector_dock},
+              {std::max(project_->minimumWidth(), screen_width / 10),
+               std::max(inspector_->minimumWidth(), screen_width * 3 / 20)},
+              Qt::Horizontal);
 
   problems_label_ = new QLabel(this);
   problems_label_->setTextFormat(Qt::RichText);
@@ -305,13 +355,19 @@ void MainWindow::BuildActions() {
   quit->setShortcut(QKeySequence::Quit);
 
   QMenu* edit = menuBar()->addMenu(QStringLiteral("&Edit"));
-  edit->addAction(QStringLiteral("&Undo"), QKeySequence::Undo, editor_, &QPlainTextEdit::undo);
-  edit->addAction(QStringLiteral("&Redo"), QKeySequence::Redo, editor_, &QPlainTextEdit::redo);
+  // (Shortcuts are set separately: addAction with a shortcut argument
+  // needs Qt 6.3, and Ubuntu 22.04 has 6.2.)
+  edit->addAction(QStringLiteral("&Undo"), editor_, &QPlainTextEdit::undo)
+      ->setShortcut(QKeySequence::Undo);
+  edit->addAction(QStringLiteral("&Redo"), editor_, &QPlainTextEdit::redo)
+      ->setShortcut(QKeySequence::Redo);
   edit->addSeparator();
-  edit->addAction(QStringLiteral("Zoom diagram in"), QKeySequence::ZoomIn, this,
-                  [this] { circuit_->SetZoom(circuit_->zoom() * 1.25); });
-  edit->addAction(QStringLiteral("Zoom diagram out"), QKeySequence::ZoomOut, this,
-                  [this] { circuit_->SetZoom(circuit_->zoom() / 1.25); });
+  edit->addAction(QStringLiteral("Zoom diagram in"), this,
+                  [this] { circuit_->SetZoom(circuit_->zoom() * 1.25); })
+      ->setShortcut(QKeySequence::ZoomIn);
+  edit->addAction(QStringLiteral("Zoom diagram out"), this,
+                  [this] { circuit_->SetZoom(circuit_->zoom() / 1.25); })
+      ->setShortcut(QKeySequence::ZoomOut);
 
   QMenu* run = menuBar()->addMenu(QStringLiteral("&Run"));
   run_action_ = run->addAction(QStringLiteral("&Run"), this, &MainWindow::Run);
@@ -342,6 +398,63 @@ void MainWindow::BuildActions() {
       "(scalar kernels, no fusion). Reports whether every metric agrees."));
 
   QMenu* view = menuBar()->addMenu(QStringLiteral("&View"));
+  QAction* wrap_action = view->addAction(QStringLiteral("&Wrap long lines"));
+  wrap_action->setCheckable(true);
+  wrap_action->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Z));
+  wrap_action->setToolTip(QStringLiteral("Wrap lines longer than the editor is wide (Alt+Z)"));
+  connect(wrap_action, &QAction::toggled, this, [this](bool wrap) {
+    editor_->setLineWrapMode(wrap ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    QSettings().setValue(QStringLiteral("editor/wrap"), wrap);
+  });
+  wrap_action->setChecked(QSettings().value(QStringLiteral("editor/wrap"), true).toBool());
+  editor_->setLineWrapMode(wrap_action->isChecked() ? QPlainTextEdit::WidgetWidth
+                                                    : QPlainTextEdit::NoWrap);
+  // Minimize, maximize and close in the menu bar, for window managers that
+  // draw none (tiling ones such as i3); hidden where the system has its own.
+  auto* window_buttons = new QWidget(menuBar());
+  auto* window_layout = new QHBoxLayout(window_buttons);
+  window_layout->setContentsMargins(0, 0, 4, 0);
+  window_layout->setSpacing(0);
+  auto add_window_button = [&](const QString& glyph, const QString& tip, bool close,
+                               std::function<void()> action) {
+    auto* button = new QToolButton(window_buttons);
+    button->setText(glyph);
+    button->setToolTip(tip);
+    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::NoFocus);
+    button->setStyleSheet(
+        QStringLiteral("QToolButton { border: none; padding: 2px 12px; font-size: 13px; }"
+                       "QToolButton:hover { background: %1; color: %2; }")
+            .arg(close ? QStringLiteral("#d93025") : QStringLiteral("#dfe3ea"),
+                 close ? QStringLiteral("white") : QStringLiteral("black")));
+    connect(button, &QToolButton::clicked, this, action);
+    window_layout->addWidget(button);
+  };
+  add_window_button(QStringLiteral("–"), QStringLiteral("Minimize"), false, [this] { showMinimized(); });
+  add_window_button(QStringLiteral("□"), QStringLiteral("Maximize or restore"), false, [this] {
+    // A tiling window manager has no "maximized": fill the screen instead.
+    if (TilingWindowManager()) {
+      isFullScreen() ? showNormal() : showFullScreen();
+    } else {
+      isMaximized() ? showNormal() : showMaximized();
+    }
+  });
+  add_window_button(QStringLiteral("✕"), QStringLiteral("Close"), true, [this] { close(); });
+  menuBar()->setCornerWidget(window_buttons, Qt::TopRightCorner);
+  QAction* window_buttons_action = view->addAction(QStringLiteral("&Window buttons in the menu bar"));
+  window_buttons_action->setCheckable(true);
+  window_buttons_action->setToolTip(QStringLiteral(
+      "Minimize, maximize and close at the right of the menu bar, for window managers that "
+      "draw no buttons (on by default under tiling ones such as i3)"));
+  connect(window_buttons_action, &QAction::toggled, this, [window_buttons](bool on) {
+    window_buttons->setVisible(on);
+    QSettings().setValue(QStringLiteral("view/window_buttons"), on);
+  });
+  const bool show_buttons =
+      QSettings().value(QStringLiteral("view/window_buttons"), TilingWindowManager()).toBool();
+  window_buttons_action->setChecked(show_buttons);
+  window_buttons->setVisible(show_buttons);
+  view->addSeparator();
   expand_action_ = view->addAction(QStringLiteral("&Expand custom gates"));
   expand_action_->setCheckable(true);
   expand_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
