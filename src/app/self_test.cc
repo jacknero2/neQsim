@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "app/analysis.h"
 #include "simulator_backend/annealing.h"
 #include "simulator_backend/gates.h"
 #include "simulator_backend/kernels.h"
@@ -273,15 +274,45 @@ SelfTestResult CheckTrotterRates() {
       "doubling M divides the error by %.2f (first order, expect 2: %.2e to "
       "%.2e) and %.2f (second order, expect 4: %.2e to %.2e)",
       first, first_coarse, first_fine, second, second_coarse, second_fine);
-  if (!result.passed && quantum::ActiveKernelBackend() == quantum::KernelBackend::kSimd) {
-    // Say whether the scalar kernels agree, to tell a kernel fault from a
-    // fault elsewhere.
-    quantum::SetKernelBackend(quantum::KernelBackend::kScalar);
-    const double scalar_coarse = error_at(16, quantum::TrotterOrder::kSecond);
-    const double scalar_fine = error_at(32, quantum::TrotterOrder::kSecond);
-    quantum::SetKernelBackend(quantum::KernelBackend::kSimd);
-    result.detail += Format("; with scalar kernels, second order %.2e to %.2e",
-                            scalar_coarse, scalar_fine);
+  if (!result.passed) {
+    // Locate the fault: the states themselves, the distance measured two
+    // ways, the reference built from the schedule's own functions, and
+    // the problem.
+    quantum::AnnealingSchedule schedule;
+    schedule.total_time = 2.0;
+    schedule.number_of_steps = 16;
+    QuantumSimulator trotter(1);
+    trotter.AddQubits(4, quantum::InitialState::kPlus);
+    quantum::AddAnnealingCircuit(problem, schedule, {0, 1, 2, 3}, &trotter);
+    trotter.RunCircuit();
+    QuantumSimulator by_operators(1);
+    QuantumSimulator by_schedule(1);
+    by_operators.AddQubits(4, quantum::InitialState::kPlus);
+    by_schedule.AddQubits(4, quantum::InitialState::kPlus);
+    for (int step = 1; step <= 16; ++step) {
+      const double s = schedule.StepMidpoint(step);
+      by_operators.AddGate(
+          Gate::Evolution((1 - s) * driver + s * target, schedule.time_step()),
+          {0, 1, 2, 3});
+      by_schedule.AddGate(
+          Gate::Evolution(schedule.driver_strength(s) * driver +
+                              schedule.problem_strength(s) * target,
+                          schedule.time_step()),
+          {0, 1, 2, 3});
+    }
+    by_operators.RunCircuit();
+    by_schedule.RunCircuit();
+    const QuantumState& t = trotter.state();
+    const QuantumState& e = by_operators.state();
+    result.detail += Format(
+        "; M = 16, second order: norms %.6f and %.6f, |<t|e>| = %.6f, "
+        "direct distance %.3e, reference built from the schedule differs by "
+        "%.3e",
+        t.Norm(), e.Norm(),
+        std::abs(quantum::InnerProduct(t.amplitudes(), e.amplitudes())),
+        PhaseInsensitiveDistance(t, e),
+        PhaseInsensitiveDistance(e, by_schedule.state()));
+    result.detail += "; problem: " + problem.ToString();
   }
   return result;
 }
