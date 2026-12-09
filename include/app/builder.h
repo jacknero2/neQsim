@@ -1,6 +1,6 @@
 // Turns a parsed Experiment into a ready-to-run QuantumSimulator for one
-// point of its sweeps: evaluates expressions, expands loops and custom
-// gates, builds the annealing problem and schedule, and records where in
+// point of its sweeps: evaluates expressions, expands loops, multiplies
+// custom gates out into one matrix each, builds the annealing problem and schedule, and records where in
 // the file each operation came from.
 
 #ifndef NEQSIM_APP_BUILDER_H_
@@ -28,6 +28,11 @@ struct OperationOrigin {
   SourceLocation location;  // The statement (or anneal block).
   int length = 1;
   bool from_anneal = false;
+  // For a call of a `gate` definition (without inv @ or ctrl @): the gates
+  // its body is made of, in order, placed on the simulator's qubits. The
+  // simulator applies their product as one gate; these are for drawing it
+  // expanded. Empty for every other operation.
+  std::vector<quantum::Gate> parts;
 };
 
 // An `expect` statement: a sum of single-term expectation values that the
@@ -39,10 +44,22 @@ struct ExpectGroup {
   SourceLocation location;
 };
 
+// An outermost `for` loop of a circuit block: which operations each pass
+// made, for drawing the loop once with an arrow back to its start.
+struct LoopInfo {
+  SourceLocation location;
+  std::string variable;
+  std::vector<double> values;  // The variable's value on each pass.
+  // Operations of each pass, [first, end) in simulator order. A pass may
+  // make none.
+  std::vector<std::pair<int, int>> passes;
+};
+
 struct BuiltExperiment {
   std::unique_ptr<quantum::QuantumSimulator> simulator;
   std::vector<OperationOrigin> origins;  // One per simulator operation.
   std::vector<std::string> pause_labels;  // In circuit order.
+  std::vector<LoopInfo> loops;            // Outermost circuit loops, in order.
   // Each register's name and size, in qubit order (q[0] is qubit 0 of the
   // first register).
   std::vector<std::pair<std::string, int>> registers;
@@ -71,6 +88,9 @@ struct BuildOptions {
   double steps_multiplier = 1.0;
   // Overrides the file's seed when set (reruns of a record).
   std::optional<std::uint64_t> seed_override;
+  // When stepping: an anneal without pause_every pauses this many times,
+  // evenly spaced, so stepping shows it progress. 0: no extra pauses.
+  int anneal_stops = 0;
   // Override the file's run settings when set.
   std::optional<int> threads_override;      // 0 = all cores.
   std::optional<std::string> backend_override;  // auto | simd | scalar.

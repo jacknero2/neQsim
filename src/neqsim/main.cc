@@ -46,6 +46,14 @@
 
 namespace {
 
+// The folder holding a record folder. With a trailing slash ("runs/x/")
+// the path's parent would be the record itself.
+std::string RecordParent(const std::string& record_directory) {
+  std::filesystem::path path = std::filesystem::path(record_directory).lexically_normal();
+  if (!path.has_filename()) path = path.parent_path();
+  return path.parent_path().string();
+}
+
 namespace fs = std::filesystem;
 
 std::atomic<bool> cancel_requested{false};
@@ -62,7 +70,7 @@ const char kUsage[] =
     "Usage: neqsim <command> [options]\n"
     "\n"
     "Commands:\n"
-    "  run FILE           Run an experiment (.nqs or OpenQASM) and write a "
+    "  run FILE           Run a program (.nqs or OpenQASM) and write a "
     "run record\n"
     "  check FILE         Check a file and estimate its cost, without "
     "running it\n"
@@ -397,14 +405,14 @@ int CommandRerun(const Options& options) {
         neqsim::ParseExperiment(record.experiment_text);
     if (!outcome.experiment) {
       for (const auto& diagnostic : outcome.diagnostics) {
-        PrintDiagnostic(options.path + "/experiment.nqs",
+        PrintDiagnostic(record.ProgramPath(),
                         record.experiment_text, diagnostic);
       }
       return kExitError;
     }
     neqsim::RunOptions run_options;
     const std::string original =
-        record.json.Get("experiment").Get("path").AsString();
+        record.Program().Get("path").AsString();
     run_options.build.base_directory = fs::path(original).parent_path().string();
     if (run_options.build.base_directory.empty()) {
       run_options.build.base_directory = ".";
@@ -441,7 +449,7 @@ int CommandRerun(const Options& options) {
       context.rerun_of = record.directory;
       const std::string directory =
           options.runs_directory.empty()
-              ? fs::path(record.directory).parent_path().string()
+              ? RecordParent(record.directory)
               : options.runs_directory;
       std::cerr << "Record: "
                 << neqsim::WriteRunRecord(directory, context, results) << "\n";

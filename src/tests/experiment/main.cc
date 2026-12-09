@@ -145,6 +145,20 @@ void TestCircuitStatements(TestContext& test) {
   BuiltExperiment built = BuildExperiment(loops, {});
   test.Expect(built.simulator->number_of_operations() == 4 + 2 + 4,
               "Loops and register broadcast expand to 10 operations");
+  // Stepping options pause an anneal that has no pause_every of its own.
+  const Experiment anneal_source = Parse(
+      "neqsim 1\nproblem maxcut { edge 0, 1 }\nanneal { time = 2; steps = 40 }\n");
+  neqsim::BuildOptions stepping;
+  stepping.anneal_stops = 10;
+  test.Expect(BuildExperiment(anneal_source, {}).pause_labels.empty() &&
+                  BuildExperiment(anneal_source, {}, stepping).pause_labels.size() == 9,
+              "Anneal stops pause every 4 of 40 steps only when stepping");
+  test.Expect(built.loops.size() == 2 && built.loops[0].variable == "i" &&
+                  built.loops[0].passes.size() == 4 &&
+                  built.loops[0].passes[1] == std::pair<int, int>(1, 2) &&
+                  built.loops[1].values == std::vector<double>({0.0, 2.0}) &&
+                  built.loops[1].passes[1] == std::pair<int, int>(5, 6),
+              "Outermost loops record the operations of each pass");
   test.Expect(built.origins.size() == 10 &&
                   built.origins[0].location.line == 4 &&
                   built.origins[9].location.line == 6,
@@ -156,6 +170,21 @@ void TestCircuitStatements(TestContext& test) {
       "circuit {\n  bell q[0], q[1]\n}\n");
   const QuantumState inline_gates = FinalState(
       "neqsim 1\nqubits 2\ncircuit {\n  h q[0]\n  cx q[0], q[1]\n}\n");
+  // The builder keeps a call's parts, placed on the simulator's qubits,
+  // for drawing it expanded; modified calls and plain gates have none.
+  const Experiment parts_source = Parse(
+      "neqsim 1\nqubits 3\ngate bell a, b { h a; cx a, b }\n"
+      "circuit {\n  bell q[2], q[0]\n  inv @ bell q[0], q[1]\n  x q[1]\n}\n");
+  const BuiltExperiment with_parts = BuildExperiment(parts_source, {});
+  const auto& parts = with_parts.origins[0].parts;
+  test.Expect(parts.size() == 2 && parts[0].name() == "H" &&
+                  parts[0].qubits() == std::vector<int>{2} &&
+                  parts[1].qubits() == std::vector<int>({2, 0}),
+              "A custom gate call records its parts on the called qubits");
+  test.Expect(with_parts.origins[1].parts.empty() &&
+                  with_parts.origins[2].parts.empty(),
+              "Modified calls and built-in gates record no parts");
+
   test.Expect(MaximumDifference(composite.amplitudes(),
                                 inline_gates.amplitudes()) < 1e-14,
               "A gate definition equals its body");

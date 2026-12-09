@@ -464,6 +464,9 @@ class Builder {
                 product;
     }
     --definition_depth_;
+    // Kept for drawing the call expanded (only the outermost definition's
+    // parts: nested definitions appear as gates of their own).
+    if (definition_depth_ == 0) composite_parts_ = parts;
     std::vector<double> labels(arguments);
     try {
       return Gate(definition.name, product, labels);
@@ -536,7 +539,7 @@ class Builder {
   void Record(SourceLocation location, int length, int previous_count) {
     const int now = built_.simulator->number_of_operations();
     for (int i = previous_count; i < now; ++i) {
-      built_.origins.push_back({location, length, false});
+      built_.origins.push_back({location, length, false, {}});
     }
   }
 
@@ -544,15 +547,33 @@ class Builder {
                     const std::map<std::string, int>* local_qubits) {
     QuantumSimulator& simulator = *built_.simulator;
     const int before = simulator.number_of_operations();
+    std::vector<std::vector<Gate>> pending_parts;  // Per gate added.
     try {
       switch (statement.kind) {
         case Statement::Kind::kGateCall: {
+          composite_parts_.clear();
           const Gate gate = ResolveGate(statement, environment);
+          const bool expandable = !statement.inverse &&
+                                  statement.control_count == 0 &&
+                                  !composite_parts_.empty();
           for (const std::vector<int>& qubits :
                ResolveQubitLists(statement.qubits, environment, local_qubits,
                                  statement.location)) {
             CheckGateQubits(gate, qubits, statement);
             simulator.AddGate(gate, qubits);
+            std::vector<Gate> parts;
+            if (expandable) {
+              for (const auto& [part, local] : composite_parts_) {
+                std::vector<int> placed;
+                for (int index : local) {
+                  placed.push_back(qubits[static_cast<std::size_t>(index)]);
+                }
+                Gate placed_part = part;
+                placed_part.set_qubits(std::move(placed));
+                parts.push_back(std::move(placed_part));
+              }
+            }
+            pending_parts.push_back(std::move(parts));
           }
           break;
         }
@@ -583,15 +604,26 @@ class Builder {
         case Statement::Kind::kExpect:
           AddExpect(statement, environment);
           break;
-        case Statement::Kind::kFor:
+        case Statement::Kind::kFor: {
+          const bool outermost = loop_depth_ == 0;
+          LoopInfo loop;
+          loop.location = statement.location;
+          loop.variable = statement.variable;
+          ++loop_depth_;
           for (double value : LoopValues(statement, environment)) {
+            const int first = simulator.number_of_operations();
             Environment scope(&environment);
             scope.Set(statement.variable, value);
             for (const Statement& inner : statement.body) {
               AddStatement(inner, scope, local_qubits);
             }
+            loop.values.push_back(value);
+            loop.passes.emplace_back(first, simulator.number_of_operations());
           }
+          --loop_depth_;
+          if (outermost) built_.loops.push_back(std::move(loop));
           return;  // Inner statements recorded their own origins.
+        }
         case Statement::Kind::kBarrier:
           break;
       }
@@ -599,6 +631,10 @@ class Builder {
       throw ParseError(error.message(), statement.location);
     }
     Record(statement.location, statement.length, before);
+    for (std::size_t i = 0; i < pending_parts.size(); ++i) {
+      built_.origins[static_cast<std::size_t>(before) + i].parts =
+          std::move(pending_parts[i]);
+    }
   }
 
   const RegisterInfo& RegisterOf(const QubitReference& reference) {
@@ -969,6 +1005,10 @@ class Builder {
       if (pause_every < 0) {
         throw ParseError("pause_every must be 0 or more", spec.location);
       }
+    } else if (options_.anneal_stops > 0 && schedule.number_of_steps > 1) {
+      // Stepping: evenly spaced stops (at most one per Trotter step).
+      pause_every = std::max(1, (schedule.number_of_steps + options_.anneal_stops - 1) /
+                                    options_.anneal_stops);
     }
     std::vector<int> qubits;
     for (int i = 0; i < problem.number_of_spins(); ++i) qubits.push_back(i);
@@ -981,7 +1021,7 @@ class Builder {
     }
     const int now = built_.simulator->number_of_operations();
     for (int i = before; i < now; ++i) {
-      built_.origins.push_back({spec.location, 6, true});
+      built_.origins.push_back({spec.location, 6, true, {}});
     }
     if (pause_every > 0) {
       for (int step = pause_every; step < schedule.number_of_steps;
@@ -1071,6 +1111,10 @@ class Builder {
   int number_of_qubits_ = 0;
   int next_expectation_index_ = 0;
   int definition_depth_ = 0;
+  // Nesting depth of circuit `for` loops being built.
+  int loop_depth_ = 0;
+  // Parts of the last top-level custom gate built (local qubit indices).
+  std::vector<std::pair<Gate, std::vector<int>>> composite_parts_;
 };
 
 }  // namespace

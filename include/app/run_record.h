@@ -40,7 +40,14 @@ struct RunRecord {
   std::string experiment_text;
   JsonValue json;
 
-  std::string Name() const;     // The experiment's name.
+  std::string Name() const;     // The program's name.
+  // The record's description of the program: name, path, fingerprint and
+  // the file name of its copy. (Records written before the rename call
+  // it "experiment"; both are read.)
+  const JsonValue& Program() const;
+  // The record's copy of the program: <directory>/program.nqs, or
+  // experiment.nqs in older records.
+  std::string ProgramPath() const;
   std::string Created() const;  // ISO time the record was written.
   // Seed of each sweep point, in order.
   std::vector<std::uint64_t> PointSeeds() const;

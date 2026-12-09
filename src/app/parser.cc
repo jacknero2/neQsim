@@ -549,7 +549,7 @@ class Parser {
   void ParseProblem() {
     const Token& keyword = Next();  // problem
     if (experiment_.problem.kind != ProblemSpec::Kind::kNone) {
-      Fail("Only one problem block is allowed per experiment", keyword);
+      Fail("Only one problem block is allowed per program", keyword);
     }
     const Token& kind_token = Peek();
     const std::string kind = ExpectIdentifier(
@@ -710,7 +710,7 @@ class Parser {
 
   void ParseNeqsimProgram() {
     if (!PeekIdentifier("neqsim")) {
-      Fail("An experiment file starts with 'neqsim 1' (the format version)",
+      Fail("A program file starts with 'neqsim 1' (the format version)",
            Peek());
     }
     Next();

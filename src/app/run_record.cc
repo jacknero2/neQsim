@@ -81,7 +81,7 @@ std::string ReadFile(const fs::path& path) {
 // A folder-safe version of the experiment's file name.
 std::string SafeName(const std::string& path) {
   std::string name = fs::path(path).stem().string();
-  if (name.empty()) name = "experiment";
+  if (name.empty()) name = "program";
   for (char& character : name) {
     if (!std::isalnum(static_cast<unsigned char>(character)) &&
         character != '-' && character != '_') {
@@ -254,7 +254,7 @@ std::string WriteRunRecord(const std::string& runs_directory,
                              error.message());
   }
 
-  WriteFile(directory / "experiment.nqs", context.experiment_text);
+  WriteFile(directory / "program.nqs", context.experiment_text);
 
   JsonValue record = JsonValue::Object();
   record.Set("format", "neqsim-run-record");
@@ -267,8 +267,8 @@ std::string WriteRunRecord(const std::string& runs_directory,
   experiment.Set("name", name);
   experiment.Set("path", context.experiment_path);
   experiment.Set("fingerprint_fnv1a64", Fingerprint(context.experiment_text));
-  experiment.Set("copy", "experiment.nqs");
-  record.Set("experiment", experiment);
+  experiment.Set("copy", "program.nqs");
+  record.Set("program", experiment);
 
   const BuildInfo build = CurrentBuildInfo();
   JsonValue build_json = JsonValue::Object();
@@ -355,8 +355,15 @@ std::string WriteRunRecord(const std::string& runs_directory,
   return directory.string();
 }
 
-std::string RunRecord::Name() const {
-  return json.Get("experiment").Get("name").AsString();
+std::string RunRecord::Name() const { return Program().Get("name").AsString(); }
+
+const JsonValue& RunRecord::Program() const {
+  return json.Has("program") ? json.Get("program") : json.Get("experiment");
+}
+
+std::string RunRecord::ProgramPath() const {
+  const std::string copy = Program().Get("copy").AsString();
+  return (fs::path(directory) / (copy.empty() ? "program.nqs" : copy)).string();
 }
 
 std::string RunRecord::Created() const { return json.Get("created").AsString(); }
@@ -389,7 +396,7 @@ RunRecord ReadRunRecord(const std::string& directory) {
   if (record.json.Get("format").AsString() != "neqsim-run-record") {
     throw std::runtime_error(directory + " is not a neQsim run record");
   }
-  record.experiment_text = ReadFile(fs::path(directory) / "experiment.nqs");
+  record.experiment_text = ReadFile(record.ProgramPath());
   return record;
 }
 
