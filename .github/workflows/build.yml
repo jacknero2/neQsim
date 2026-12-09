@@ -122,7 +122,7 @@ jobs:
         run: cd build/package && cpack -G DragNDrop
       - name: Check the bundled application starts
         run: |
-          hdiutil attach build/package/neqsim-*.dmg -mountpoint /tmp/neqsim
+          hdiutil attach -nobrowse -noautoopen build/package/neqsim-*.dmg -mountpoint /tmp/neqsim
           "/tmp/neqsim/neQsim Studio.app/Contents/MacOS/neqsim" selftest
           QT_QPA_PLATFORM=offscreen "/tmp/neqsim/neQsim Studio.app/Contents/MacOS/neQsim Studio" --screenshot screenshot.png
           hdiutil detach /tmp/neqsim

@@ -4,8 +4,12 @@
 // Build and run:  make tests/gates && ./build/debug/bin/tests/gates
 // All test programs:  make test
 
+#include <algorithm>
 #include <complex>
+#include <cstdio>
+#include <string>
 
+#include "simulator_backend/annealing.h"
 #include "simulator_backend/common.h"
 #include "simulator_backend/converter.h"
 #include "simulator_backend/gates.h"
@@ -96,9 +100,81 @@ void TestRotationZZ(TestContext& test) {
               "RZZ by name");
 }
 
+// Largest entry of |a - b|.
+double MaximumDifference(const Matrix& a, const Matrix& b) {
+  double largest = 0.0;
+  for (std::size_t i = 0; i < a.entries().size(); ++i) {
+    largest = std::max(largest, std::abs(a.entries()[i] - b.entries()[i]));
+  }
+  return largest;
+}
+
+// e^{-i h t} by a Taylor series with scaling and squaring: independent of
+// the eigensolver that Gate::Evolution uses.
+Matrix TaylorExponential(const Matrix& h, double t) {
+  constexpr int kSquarings = 8;
+  const Matrix exponent = h * Complex(0.0, -t / (1 << kSquarings));
+  const Matrix identity = Matrix::Identity(h.rows());
+  Matrix term = identity;
+  Matrix sum = identity;
+  for (int k = 1; k <= 24; ++k) {
+    term = term * exponent * Complex(1.0 / k);
+    sum = sum + term;
+  }
+  for (int i = 0; i < kSquarings; ++i) sum = sum * sum;
+  return sum;
+}
+
+std::string Scientific(double value) {
+  char text[32];
+  std::snprintf(text, sizeof(text), "%.2e", value);
+  return text;
+}
+
+// 4-qubit annealing Hamiltonians like the self-test's: the degenerate driver
+// alone, and a mix of driver and an Ising problem with a field.
+void TestEvolutionOfAnnealingHamiltonians(TestContext& test) {
+  IsingProblem problem(4);
+  problem.AddCoupling(0, 1, 0.41);
+  problem.AddCoupling(0, 2, -0.73);
+  problem.AddCoupling(1, 3, 0.25);
+  problem.AddCoupling(2, 3, -0.58);
+  problem.AddCoupling(0, 3, 0.12);
+  problem.AddField(0, 0.3);
+  const Matrix driver = IsingProblem::DriverObservable(4).matrix();
+  const Matrix mixed =
+      driver * Complex(0.6) + problem.ToObservable().matrix() * Complex(0.4);
+  const struct {
+    const char* name;
+    Matrix hamiltonian;
+  } kCases[] = {{"driver (degenerate)", driver}, {"driver + problem", mixed}};
+  for (const auto& entry : kCases) {
+    const Matrix& h = entry.hamiltonian;
+    const EigenDecomposition decomposition = DiagonalizeHermitian(h);
+    const Matrix& vectors = decomposition.eigenvectors;
+    std::vector<Complex> values(decomposition.eigenvalues.begin(),
+                                decomposition.eigenvalues.end());
+    const double orthonormality = MaximumDifference(
+        vectors.Adjoint() * vectors, Matrix::Identity(h.rows()));
+    const double reconstruction = MaximumDifference(
+        vectors * Matrix::Diagonal(values) * vectors.Adjoint(), h);
+    test.Expect(orthonormality < 1e-10 && reconstruction < 1e-10,
+                std::string("Eigenvectors of the ") + entry.name +
+                    " are orthonormal (" + Scientific(orthonormality) +
+                    ") and rebuild it (" + Scientific(reconstruction) + ")");
+    const double difference = MaximumDifference(
+        Gate::Evolution(Observable::FromMatrix("H", h), 0.37).matrix(),
+        TaylorExponential(h, 0.37));
+    test.Expect(difference < 1e-10,
+                std::string("Evolution of the ") + entry.name +
+                    " matches a Taylor series (" + Scientific(difference) + ")");
+  }
+}
+
 constexpr testing::TestCase kTestCases[] = {
     {"Gate identities", TestGateIdentities},
     {"Hamiltonian evolution", TestEvolution},
+    {"Evolution of annealing Hamiltonians", TestEvolutionOfAnnealingHamiltonians},
     {"RZZ gate", TestRotationZZ},
 };
 

@@ -182,4 +182,12 @@ else()
   set(CPACK_RPM_PACKAGE_AUTOREQ ON)
 endif()
 
+# The license is shown by the Windows installer, not as an agreement that
+# has to be accepted before the macOS disk image opens (CMake's old
+# behaviour, which also stops scripted mounting with hdiutil).
+if(POLICY CMP0133)
+  cmake_policy(SET CMP0133 NEW)
+endif()
+set(CPACK_DMG_SLA_USE_RESOURCE_FILE_LICENSE OFF)
+
 include(CPack)
