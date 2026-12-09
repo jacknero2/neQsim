@@ -104,7 +104,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14        # Apple silicon
+          - os: macos-15        # Apple silicon
           - os: macos-15-intel  # Intel; change if the runner label changes
     runs-on: ${{ matrix.os }}
     steps:
