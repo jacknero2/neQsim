@@ -8,7 +8,8 @@ after a run, the state, the results with their uncertainty, and the numbers
 that tell you whether to trust them.
 
 Install it from [installing.md](installing.md). The file format is in
-[nqs_format.md](nqs_format.md); *Help > Language reference* has a summary.
+[nqs_format.md](nqs_format.md); the reference manual (F1) has it too, with a
+one-screen summary on its `nqs(5)` page.
 
 The first time it opens, a **guided tour** walks through the window (*Help >
 Guided tour* repeats it). After that it opens on a **start page** (also

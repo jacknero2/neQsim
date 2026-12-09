@@ -42,6 +42,40 @@ DESCRIPTION
     them, shows the message when the pointer rests on them, and the status
     bar shows the first one; see editor(1).
 
+AT A GLANCE
+    | neqsim 1                          first line of every file
+    | qubits 3 init |0+1>               register q; init zero|one|plus|minus|random or a ket
+    | const theta = pi/4                constants (pi, tau, e, im; sin, cos, sqrt, exp, ...)
+    | gate bell a, b { h a; cx a, b }   your own gates
+    | unitary w = [[0, 1im], [1im, 0]]  a gate from a matrix (checked to be unitary)
+    |
+    | circuit {
+    |   h q[0]; cx q[0], q[1]           OpenQASM 3 gate statements
+    |   rz(theta) q[2]
+    |   for i in [0:2] { ry(i*pi/4) q[i] }      inclusive ranges, [start:step:end] too
+    |   ctrl @ s q[0], q[1]             modifiers: ctrl @, ctrl(2) @, inv @
+    |   barrier q                       accepted for OpenQASM; no effect
+    |   h q                             a gate on a whole register
+    |   pause "label"                   stop here when stepping (F10)
+    |   expect 0.5 Z0 Z1 - X2           record <O> without collapsing
+    |   measure q[0]                    mid-circuit measurement (collapses)
+    | }
+    |
+    | problem maxcut { edge 0, 1; edge 1, 2 }   also ising { field i, h; coupling i, j, J },
+    |                                   qubo { entry i, j, q }, partition { numbers ... },
+    |                                   spinglass { spins n; seed k }
+    | anneal { time = 10; steps = 200; trotter = 2; A(s) = 1 - s; B(s) = s; pause_every = 20 }
+    |
+    | sweep T in [1, 5, 20]             run once per value (use T in expressions)
+    | sweep instance in [1:10]          ... combined with: statistics over instance
+    | observe Z0 Z1 + 0.5 X0            expectation values of the final state
+    | measure q shots 1000              sample the final state
+    | run { seed = 42; threads = auto; backend = simd; fusion = 5 }
+    | report success_probability, tts99
+
+    OpenQASM 2 and 3 files open directly; see openqasm(5). Each statement
+    has a page of its own: see the list under STATEMENTS.
+
 STATEMENTS
     neqsim 1
         The format version. Required, and first.
