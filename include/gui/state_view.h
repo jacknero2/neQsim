@@ -26,7 +26,10 @@ class BlochSpheres : public QWidget {
 
  public:
   explicit BlochSpheres(QWidget* parent = nullptr);
-  void SetVectors(std::vector<BlochVector> vectors, std::vector<QString> names);
+  // `trails` holds, per qubit, its earlier vectors (oldest first), drawn
+  // as a fading path: how each qubit moved while stepping.
+  void SetVectors(std::vector<BlochVector> vectors, std::vector<QString> names,
+                  std::vector<std::vector<BlochVector>> trails = {});
 
  protected:
   void paintEvent(QPaintEvent* event) override;
@@ -37,6 +40,7 @@ class BlochSpheres : public QWidget {
 
   std::vector<BlochVector> vectors_;
   std::vector<QString> names_;
+  std::vector<std::vector<BlochVector>> trails_;
 };
 
 class StateView : public QWidget {
@@ -47,9 +51,16 @@ class StateView : public QWidget {
 
   // Shows `state`; `caption` says which state it is ("at pause 'oracle'",
   // "final state, T = 5"). `qubit_names` labels the qubits.
+  // With `continue_trail`, the Bloch view keeps the vectors of the states
+  // shown before (stepping) and draws each qubit's path; otherwise it
+  // starts afresh.
   void SetState(const quantum::QuantumState& state, const QString& caption,
-                const std::vector<QString>& qubit_names);
+                const std::vector<QString>& qubit_names, bool continue_trail = false);
   void Clear(const QString& message);
+
+  // Shows one of the pages: "Amplitudes", "Probabilities", "Bloch vectors"
+  // or "Entanglement".
+  void ShowPage(const QString& name);
 
   // The basis state's bits, qubit 0 first: "0110".
   static QString BasisLabel(std::size_t index, int number_of_qubits);
@@ -63,6 +74,7 @@ class StateView : public QWidget {
   QLabel* bloch_note_;
   QTableWidget* entanglement_;
   QLabel* entanglement_note_;
+  std::vector<std::vector<BlochVector>> trails_;  // Per qubit, oldest first.
 };
 
 }  // namespace neqsim::gui

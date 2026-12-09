@@ -15,6 +15,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QTabWidget;
 class QTableWidget;
 class QTextBrowser;
 
@@ -50,6 +51,7 @@ class ResultsView : public QWidget {
 
   QLabel* summary_;
   QTableWidget* table_;
+  QTabWidget* tabs_;
   QComboBox* x_choice_;
   QComboBox* y_choice_;
   QComboBox* group_choice_;

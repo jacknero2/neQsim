@@ -1,5 +1,6 @@
-// The project panel: the example gallery, the experiments in the open
-// file's folder, and the runs recorded for them.
+// The project panel: the example gallery, the programs in the open folder
+// (or, with none open, the open file's folder), and the runs recorded for
+// them.
 #ifndef NEQSIM_GUI_PROJECT_PANEL_H_
 #define NEQSIM_GUI_PROJECT_PANEL_H_
 
@@ -18,8 +19,13 @@ class ProjectPanel : public QTreeWidget {
  public:
   explicit ProjectPanel(QWidget* parent = nullptr);
 
-  // Lists the folder of `file_path` (may be empty for an unsaved file).
+  // Marks `file_path` as the open file (may be empty for an unsaved
+  // file); with no folder open, lists the file's folder.
   void SetCurrentFile(const QString& file_path);
+  // Lists `folder` (File > Open folder), whatever file is open; empty
+  // goes back to the open file's folder.
+  void SetFolder(const QString& folder);
+  const QString& folder() const { return folder_; }
   void Refresh();
 
  Q_SIGNALS:
@@ -28,6 +34,7 @@ class ProjectPanel : public QTreeWidget {
 
  private:
   QString current_file_;
+  QString folder_;
 };
 
 }  // namespace neqsim::gui

@@ -281,8 +281,11 @@ void CodeEditor::RefreshSelections() {
     QTextEdit::ExtraSelection selection;
     selection.format.setBackground(QColor(255, 236, 170));
     selection.cursor = QTextCursor(document());
-    selection.cursor.setPosition(PositionOf(span.location));
-    selection.cursor.setPosition(PositionOf(span.location) + std::max(1, span.length),
+    // Positions past the end of the text (an empty file, a stale span)
+    // are clamped to it.
+    const int last = document()->characterCount() - 1;
+    selection.cursor.setPosition(std::min(PositionOf(span.location), last));
+    selection.cursor.setPosition(std::min(PositionOf(span.location) + std::max(1, span.length), last),
                                  QTextCursor::KeepAnchor);
     selections.append(selection);
   }
@@ -298,7 +301,8 @@ void CodeEditor::RefreshSelections() {
     QTextCursor end = selection.cursor;
     end.movePosition(QTextCursor::EndOfBlock);
     const int length = std::max(1, diagnostic.length);
-    const int stop = std::min(start + length, std::max(start + 1, end.position()));
+    const int stop = std::min({start + length, std::max(start + 1, end.position()),
+                               document()->characterCount() - 1});
     selection.cursor.setPosition(stop, QTextCursor::KeepAnchor);
     selections.append(selection);
   }

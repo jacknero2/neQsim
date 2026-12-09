@@ -16,15 +16,13 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+#include "gui/table_sorting.h"
+
 namespace neqsim::gui {
 
 namespace {
 
-QTableWidgetItem* Cell(const QString& text) {
-  auto* item = new QTableWidgetItem(text);
-  item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-  return item;
-}
+QTableWidgetItem* Cell(const QString& text) { return new SortableItem(text); }
 
 QString Text(const JsonValue& value) {
   switch (value.kind()) {
@@ -53,10 +51,15 @@ CompareView::CompareView(QWidget* parent) : QWidget(parent) {
   auto* top_layout = new QVBoxLayout(top);
   top_layout->setContentsMargins(0, 0, 0, 0);
   list_ = new QTableWidget(0, 5, top);
+  list_->setObjectName(QStringLiteral("records"));
+  MakeSortable(list_);
   list_->setHorizontalHeaderLabels({QStringLiteral("Record"), QStringLiteral("Created"),
                                     QStringLiteral("Kind"), QStringLiteral("Points"),
-                                    QStringLiteral("Experiment fingerprint")});
-  list_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+                                    QStringLiteral("Program fingerprint")});
+  // Columns as wide as their contents and headings (with the sort arrow),
+  // the last taking the rest: headings are never cut off.
+  list_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  list_->horizontalHeader()->setStretchLastSection(true);
   list_->verticalHeader()->setVisible(false);
   list_->setSelectionBehavior(QAbstractItemView::SelectRows);
   list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -66,9 +69,9 @@ CompareView::CompareView(QWidget* parent) : QWidget(parent) {
   auto* buttons = new QHBoxLayout;
   rerun_button_ = new QPushButton(QStringLiteral("Rerun exactly"), top);
   rerun_button_->setToolTip(QStringLiteral(
-      "Runs the record's own copy of the experiment again with its seeds, threads and "
+      "Runs the record's own copy of the program again with its seeds, threads and "
       "backend, and compares the new record with it"));
-  open_button_ = new QPushButton(QStringLiteral("Open its experiment"), top);
+  open_button_ = new QPushButton(QStringLiteral("Open its program"), top);
   auto* refresh_button = new QPushButton(QStringLiteral("Refresh"), top);
   buttons->addWidget(rerun_button_);
   buttons->addWidget(open_button_);
@@ -79,7 +82,7 @@ CompareView::CompareView(QWidget* parent) : QWidget(parent) {
   auto selected_directory = [this]() -> QString {
     const auto rows = list_->selectionModel()->selectedRows();
     if (rows.isEmpty()) return QString();
-    return QString::fromStdString(records_[static_cast<std::size_t>(rows.front().row())].directory);
+    return QString::fromStdString(RecordAt(rows.front().row()).directory);
   };
   connect(rerun_button_, &QPushButton::clicked, this, [this, selected_directory] {
     const QString directory = selected_directory();
@@ -115,7 +118,7 @@ void CompareView::Refresh() {
   std::sort(records_.begin(), records_.end(),
             [](const RunRecord& a, const RunRecord& b) { return a.Created() > b.Created(); });
   if (runs_directory_.isEmpty()) {
-    heading_->setText(QStringLiteral("Save the experiment to keep a record of each run; records "
+    heading_->setText(QStringLiteral("Save the program to keep a record of each run; records "
                                      "are listed here."));
   } else {
     heading_->setText(QStringLiteral("%1 record%2 in %3")
@@ -128,26 +131,32 @@ void CompareView::Refresh() {
   for (std::size_t i = 0; i < records_.size(); ++i) {
     const RunRecord& record = records_[i];
     const int row = static_cast<int>(i);
-    list_->setItem(row, 0, Cell(QFileInfo(QString::fromStdString(record.directory)).fileName()));
+    QTableWidgetItem* name = Cell(QFileInfo(QString::fromStdString(record.directory)).fileName());
+    name->setData(kRowDataRole, row);  // Rows may be sorted; this finds the record.
+    list_->setItem(row, 0, name);
     list_->setItem(row, 1, Cell(QString::fromStdString(record.Created())));
     list_->setItem(row, 2, Cell(Text(record.json.Get("kind"))));
     list_->setItem(row, 3, Cell(QString::number(record.json.Get("points").items().size())));
-    list_->setItem(row, 4, Cell(Text(record.json.Get("experiment").Get("fingerprint_fnv1a64"))));
+    list_->setItem(row, 4, Cell(Text(record.Program().Get("fingerprint_fnv1a64"))));
   }
+  Resort(list_);
   list_->blockSignals(false);
   Compare();
+}
+
+const RunRecord& CompareView::RecordAt(int row) const {
+  return records_[static_cast<std::size_t>(list_->item(row, 0)->data(kRowDataRole).toInt())];
 }
 
 void CompareView::SelectRecords(const QStringList& directories) {
   Refresh();
   list_->clearSelection();
-  for (std::size_t i = 0; i < records_.size(); ++i) {
-    const QString directory = QString::fromStdString(records_[i].directory);
+  for (int row = 0; row < list_->rowCount(); ++row) {
+    const QString directory = QString::fromStdString(RecordAt(row).directory);
     for (const QString& wanted : directories) {
       if (QFileInfo(directory) == QFileInfo(wanted)) {
-        list_->selectionModel()->select(
-            list_->model()->index(static_cast<int>(i), 0),
-            QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        list_->selectionModel()->select(list_->model()->index(row, 0),
+                                        QItemSelectionModel::Select | QItemSelectionModel::Rows);
       }
     }
   }
@@ -156,7 +165,7 @@ void CompareView::SelectRecords(const QStringList& directories) {
 void CompareView::Compare() {
   std::vector<const RunRecord*> chosen;
   for (const QModelIndex& index : list_->selectionModel()->selectedRows()) {
-    chosen.push_back(&records_[static_cast<std::size_t>(index.row())]);
+    chosen.push_back(&RecordAt(index.row()));
   }
   rerun_button_->setEnabled(chosen.size() == 1);
   open_button_->setEnabled(chosen.size() == 1);
@@ -191,17 +200,19 @@ void CompareView::Compare() {
     html += "</tr>";
   };
   auto field = [&](const std::string& group, const std::string& key) {
-    return std::make_pair(Text(chosen[0]->json.Get(group).Get(key)),
-                          pair ? Text(chosen[1]->json.Get(group).Get(key)) : QString());
+    auto get = [&](const RunRecord& record) -> const JsonValue& {
+      return group == "program" ? record.Program().Get(key) : record.json.Get(group).Get(key);
+    };
+    return std::make_pair(Text(get(*chosen[0])), pair ? Text(get(*chosen[1])) : QString());
   };
   html += QStringLiteral("<tr><th></th><th>%1</th>%2</tr>")
               .arg(Escaped(QFileInfo(QString::fromStdString(chosen[0]->directory)).fileName()),
                    pair ? QStringLiteral("<th>%1</th><th></th>")
                               .arg(Escaped(QFileInfo(QString::fromStdString(chosen[1]->directory)).fileName()))
                         : QString());
-  header(QStringLiteral("Experiment"));
+  header(QStringLiteral("Program"));
   for (const char* key : {"name", "fingerprint_fnv1a64", "path"}) {
-    const auto [left, right] = field("experiment", key);
+    const auto [left, right] = field("program", key);
     row(QString::fromUtf8(key), left, right);
   }
   header(QStringLiteral("Build and machine"));

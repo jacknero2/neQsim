@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <set>
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -15,6 +17,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -25,10 +28,13 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QSvgGenerator>
 #include <QTabWidget>
+#include <QTableWidget>
+#include <QHeaderView>
 #include <QTextBlock>
 #include <QToolBar>
 #include <QToolButton>
@@ -48,8 +54,13 @@
 #include "gui/dialogs.h"
 #include "gui/inspector.h"
 #include "gui/project_panel.h"
+#include "gui/qubo_dialog.h"
+#include "gui/reference.h"
 #include "gui/results_view.h"
+#include "gui/start_page.h"
 #include "gui/state_view.h"
+#include "gui/tour.h"
+#include "gui/update_checker.h"
 
 namespace neqsim::gui {
 
@@ -62,7 +73,7 @@ constexpr double kLongRunSeconds = 60.0;
 
 const char kNewFileText[] =
     "neqsim 1\n"
-    "# A new experiment. F5 runs it; F10 steps from pause to pause.\n"
+    "# A new program. F5 runs it; F10 steps from pause to pause.\n"
     "# Help > Language reference lists everything a file can contain.\n"
     "qubits 2\n"
     "\n"
@@ -121,7 +132,8 @@ QString Indentation(const QString& line) {
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent),
       preview_watcher_(new QFutureWatcher<Preview>(this)),
-      controller_(new RunController(this)) {
+      controller_(new RunController(this)),
+      updates_(new UpdateChecker(this)) {
   BuildLayout();
   BuildActions();
   ConnectSignals();
@@ -140,19 +152,59 @@ MainWindow::MainWindow(QWidget* parent)
 
 void MainWindow::BuildLayout() {
   editor_ = new CodeEditor(this);
+  // However the window is divided, the file stays readable.
+  editor_->setMinimumWidth(220);
 
   tabs_ = new QTabWidget(this);
   auto* circuit_page = new QWidget(tabs_);
   auto* circuit_layout = new QVBoxLayout(circuit_page);
-  circuit_layout->setContentsMargins(2, 2, 2, 2);
+  circuit_layout->setContentsMargins(4, 4, 4, 4);
+  circuit_layout->setSpacing(4);
   palette_ = new GatePalette(circuit_page);
   circuit_layout->addWidget(palette_);
-  auto* scroll = new QScrollArea(circuit_page);
-  circuit_ = new CircuitView(scroll);
-  scroll->setWidget(circuit_);
-  scroll->setWidgetResizable(true);
-  scroll->setBackgroundRole(QPalette::Base);
-  circuit_layout->addWidget(scroll, 1);
+  auto* diagram_bar = new QHBoxLayout;
+  diagram_bar->setContentsMargins(2, 0, 2, 0);
+  expand_box_ = new QCheckBox(QStringLiteral("Expand custom gates"), circuit_page);
+  expand_box_->setToolTip(QStringLiteral(
+      "Draw each call of a gate you defined (gate name a, b { ... }) as the gates it is made "
+      "of, framed with its name. The simulator still applies it as one matrix."));
+  diagram_bar->addWidget(expand_box_);
+  fold_box_ = new QCheckBox(QStringLiteral("Fold loops"), circuit_page);
+  fold_box_->setToolTip(QStringLiteral(
+      "Draw each for loop once, framed, with an arrow back to its start, instead of every "
+      "pass. The simulator still runs every pass."));
+  diagram_bar->addWidget(fold_box_);
+  diagram_bar->addStretch(1);
+  auto add_zoom = [&](const QString& text, const QString& tip, std::function<void()> action) {
+    auto* button = new QToolButton(circuit_page);
+    button->setText(text);
+    button->setToolTip(tip);
+    button->setAutoRaise(true);
+    connect(button, &QToolButton::clicked, this, action);
+    diagram_bar->addWidget(button);
+  };
+  add_zoom(QStringLiteral("−"), QStringLiteral("Zoom out (Ctrl + wheel)"),
+           [this] { circuit_->SetZoom(circuit_->zoom() / 1.25); });
+  add_zoom(QStringLiteral("+"), QStringLiteral("Zoom in (Ctrl + wheel)"),
+           [this] { circuit_->SetZoom(circuit_->zoom() * 1.25); });
+  add_zoom(QStringLiteral("Fit"), QStringLiteral("Fit the diagram to the space available"),
+           [this] { circuit_->SetZoom(1.0); });
+  circuit_layout->addLayout(diagram_bar);
+  circuit_splitter_ = new QSplitter(Qt::Vertical, circuit_page);
+  circuit_splitter_->setChildrenCollapsible(false);
+  diagram_scroll_ = new QScrollArea(circuit_splitter_);
+  circuit_ = new CircuitView(diagram_scroll_);
+  diagram_scroll_->setWidget(circuit_);
+  diagram_scroll_->setWidgetResizable(true);
+  diagram_scroll_->setBackgroundRole(QPalette::Base);
+  circuit_splitter_->addWidget(diagram_scroll_);
+  stepped_state_ = new StateView(circuit_splitter_);
+  stepped_state_->ShowPage(QStringLiteral("Probabilities"));
+  stepped_state_->hide();
+  circuit_splitter_->addWidget(stepped_state_);
+  circuit_splitter_->setStretchFactor(0, 1);
+  circuit_splitter_->setStretchFactor(1, 1);
+  circuit_layout->addWidget(circuit_splitter_, 1);
   tabs_->addTab(circuit_page, QStringLiteral("Circuit"));
   annealing_ = new AnnealingView(tabs_);
   tabs_->addTab(annealing_, QStringLiteral("Annealing"));
@@ -175,12 +227,15 @@ void MainWindow::BuildLayout() {
   auto* project_dock = new QDockWidget(QStringLiteral("Project"), this);
   project_dock->setObjectName(QStringLiteral("project"));
   project_dock->setWidget(project_);
+  // The side panels keep a usable width however the window is divided.
+  project_->setMinimumWidth(130);
   addDockWidget(Qt::LeftDockWidgetArea, project_dock);
 
   inspector_ = new Inspector(this);
   auto* inspector_dock = new QDockWidget(QStringLiteral("Inspector"), this);
   inspector_dock->setObjectName(QStringLiteral("inspector"));
   inspector_dock->setWidget(inspector_);
+  inspector_->setMinimumWidth(200);
   addDockWidget(Qt::RightDockWidgetArea, inspector_dock);
   resizeDocks({project_dock, inspector_dock}, {200, 300}, Qt::Horizontal);
 
@@ -188,6 +243,12 @@ void MainWindow::BuildLayout() {
   problems_label_->setTextFormat(Qt::RichText);
   estimate_label_ = new QLabel(this);
   estimate_label_->setTextFormat(Qt::RichText);
+  // Long messages are cut off rather than widening the window past the
+  // screen; the tool tip has the whole text.
+  for (QLabel* label : {problems_label_, estimate_label_}) {
+    label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    label->setMinimumWidth(40);
+  }
   run_label_ = new QLabel(this);
   progress_ = new QProgressBar(this);
   progress_->setRange(0, 1000);
@@ -205,16 +266,23 @@ void MainWindow::BuildLayout() {
 
 void MainWindow::BuildActions() {
   QMenu* file = menuBar()->addMenu(QStringLiteral("&File"));
-  QAction* new_action = file->addAction(QStringLiteral("&New"), this, &MainWindow::NewFile);
+  QAction* new_action = file->addAction(QStringLiteral("&New…"), this, &MainWindow::ShowStartPage);
   new_action->setShortcut(QKeySequence::New);
+  new_action->setToolTip(QStringLiteral("New program, from a QUBO, new or open folder, recent files (Ctrl+N)"));
+  QAction* new_program = file->addAction(QStringLiteral("New &program"), this, &MainWindow::NewFile);
+  new_program->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+  file->addAction(QStringLiteral("New program from a &QUBO…"), this, &MainWindow::NewFromQubo);
+  file->addAction(QStringLiteral("New &folder…"), this, &MainWindow::NewFolder);
+  file->addSeparator();
   QAction* open_action = file->addAction(QStringLiteral("&Open…"), this, [this] {
     if (!MaybeSave()) return;
     const QString path = QFileDialog::getOpenFileName(
-        this, QStringLiteral("Open experiment"), BaseDirectory(),
-        QStringLiteral("Experiments (*.nqs *.qasm);;neQsim (*.nqs);;OpenQASM (*.qasm);;All files (*)"));
+        this, QStringLiteral("Open program"), BaseDirectory(),
+        QStringLiteral("Programs (*.nqs *.qasm);;neQsim (*.nqs);;OpenQASM (*.qasm);;All files (*)"));
     if (!path.isEmpty()) OpenFile(path);
   });
   open_action->setShortcut(QKeySequence::Open);
+  file->addAction(QStringLiteral("Open fol&der…"), this, &MainWindow::OpenFolderDialog);
   recent_menu_ = file->addMenu(QStringLiteral("Open &recent"));
   QAction* save_action = file->addAction(QStringLiteral("&Save"), this, &MainWindow::Save);
   save_action->setShortcut(QKeySequence::Save);
@@ -259,9 +327,45 @@ void MainWindow::BuildActions() {
       "(scalar kernels, no fusion). Reports whether every metric agrees."));
 
   QMenu* view = menuBar()->addMenu(QStringLiteral("&View"));
+  expand_action_ = view->addAction(QStringLiteral("&Expand custom gates"));
+  expand_action_->setCheckable(true);
+  expand_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_E));
+  expand_action_->setToolTip(expand_box_->toolTip());
+  connect(expand_action_, &QAction::toggled, this, [this](bool expand) {
+    circuit_->SetExpandCustomGates(expand);
+    expand_box_->setChecked(expand);
+    QSettings().setValue(QStringLiteral("view/expand_custom_gates"), expand);
+  });
+  connect(expand_box_, &QCheckBox::toggled, expand_action_, &QAction::setChecked);
+  expand_action_->setChecked(QSettings().value(QStringLiteral("view/expand_custom_gates"), false).toBool());
+  fold_action_ = view->addAction(QStringLiteral("&Fold loops"));
+  fold_action_->setCheckable(true);
+  fold_action_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_L));
+  fold_action_->setToolTip(fold_box_->toolTip());
+  connect(fold_action_, &QAction::toggled, this, [this](bool fold) {
+    circuit_->SetFoldLoops(fold);
+    fold_box_->setChecked(fold);
+    QSettings().setValue(QStringLiteral("view/fold_loops"), fold);
+  });
+  connect(fold_box_, &QCheckBox::toggled, fold_action_, &QAction::setChecked);
+  const bool fold = QSettings().value(QStringLiteral("view/fold_loops"), true).toBool();
+  fold_action_->setChecked(fold);
+  circuit_->SetFoldLoops(fold);
+  fold_box_->setChecked(fold);
+  view->addSeparator();
   for (QDockWidget* dock : findChildren<QDockWidget*>()) view->addAction(dock->toggleViewAction());
 
   QMenu* help = menuBar()->addMenu(QStringLiteral("&Help"));
+  QAction* reference_action =
+      help->addAction(QStringLiteral("&Reference manual"), this, [this] { ShowReference(); });
+  reference_action->setShortcut(QKeySequence::HelpContents);
+  reference_action->setToolTip(QStringLiteral(
+      "The manual, searchable. F1 opens the page for the word under the cursor."));
+  help->addAction(QStringLiteral("&Guided tour"), this, &MainWindow::StartTour);
+  if (UpdateChecker::Available()) {
+    help->addAction(QStringLiteral("Check for &updates…"), this, [this] { updates_->CheckNow(); });
+  }
+  help->addSeparator();
   help->addAction(QStringLiteral("&Language reference"), this, &MainWindow::ShowLanguageHelp);
   help->addAction(QStringLiteral("&Metrics"), this, &MainWindow::ShowMetricHelp);
   help->addSeparator();
@@ -298,6 +402,16 @@ void MainWindow::BuildActions() {
   toolbar->addSeparator();
   toolbar->addAction(run_action_);
   toolbar->addAction(step_action_);
+  anneal_stops_ = new QSpinBox(toolbar);
+  anneal_stops_->setRange(2, 100);
+  anneal_stops_->setValue(QSettings().value(QStringLiteral("stepping/anneal_stops"), 10).toInt());
+  anneal_stops_->setSuffix(QStringLiteral(" stops per anneal"));
+  anneal_stops_->setToolTip(QStringLiteral(
+      "While stepping, an anneal stops this many times, evenly spaced in s, so you can watch "
+      "it progress. An anneal with pause_every in the file stops where that says instead."));
+  connect(anneal_stops_, &QSpinBox::valueChanged, this,
+          [](int value) { QSettings().setValue(QStringLiteral("stepping/anneal_stops"), value); });
+  anneal_stops_action_ = toolbar->addWidget(anneal_stops_);
   toolbar->addAction(stop_action_);
   toolbar->addAction(convergence_action_);
 
@@ -332,7 +446,12 @@ void MainWindow::ConnectSignals() {
   });
   connect(compare_, &CompareView::RerunRequested, this, &MainWindow::Rerun);
   connect(compare_, &CompareView::OpenExperimentRequested, this, [this](const QString& directory) {
-    if (MaybeSave()) OpenFile(directory + QStringLiteral("/experiment.nqs"), true);
+    if (!MaybeSave()) return;
+    try {
+      OpenFile(QString::fromStdString(ReadRunRecord(directory.toStdString()).ProgramPath()), true);
+    } catch (const std::exception& error) {
+      QMessageBox::warning(this, QStringLiteral("Cannot open"), QString::fromUtf8(error.what()));
+    }
   });
 
   connect(controller_, &RunController::BusyChanged, this, [this](bool busy) {
@@ -377,6 +496,8 @@ void MainWindow::SetDocument(const QString& text, const QString& path,
                              const QString& base_directory, const QString& title) {
   controller_->StopStepping();
   circuit_->SetExecutionMarker(-1);
+  HideSteppedState();
+  last_good_built_.reset();  // Another file: nothing of the old one stays.
   file_path_ = path;
   base_directory_ = base_directory;
   title_ = title;
@@ -384,14 +505,15 @@ void MainWindow::SetDocument(const QString& text, const QString& path,
   editor_->document()->setModified(false);
   project_->SetCurrentFile(path);
   compare_->SetRunsDirectory(RunsDirectory());
-  state_->Clear(QStringLiteral("Run the experiment (F5), or step through it (F10), to see its state."));
+  state_->Clear(QStringLiteral("Run the program (F5), or step through it (F10), to see its state."));
   UpdateTitle();
   StartPreview();
 }
 
 void MainWindow::NewFile() {
   if (!MaybeSave()) return;
-  SetDocument(QString::fromUtf8(kNewFileText), QString(), QDir::homePath(),
+  SetDocument(QString::fromUtf8(kNewFileText), QString(),
+              project_->folder().isEmpty() ? QDir::homePath() : project_->folder(),
               QStringLiteral("Untitled"));
 }
 
@@ -435,13 +557,13 @@ bool MainWindow::SaveAs() {
   QString suggestion = file_path_;
   if (suggestion.isEmpty()) {
     QString name = title_.section(' ', 0, 0);
-    if (name.isEmpty() || name == QStringLiteral("Untitled")) name = QStringLiteral("experiment");
+    if (name.isEmpty() || name == QStringLiteral("Untitled")) name = QStringLiteral("program");
     // Examples are saved into the user's own folder, not the gallery.
     const QString folder = base_directory_ == ExamplesDirectory() ? QDir::homePath() : base_directory_;
     suggestion = folder + "/" + name + ".nqs";
   }
-  const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save experiment"), suggestion,
-                                                    QStringLiteral("neQsim experiments (*.nqs)"));
+  const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save program"), suggestion,
+                                                    QStringLiteral("neQsim programs (*.nqs)"));
   if (path.isEmpty()) return false;
   const QString previous = file_path_;
   file_path_ = path;
@@ -527,6 +649,8 @@ void MainWindow::SchedulePreview() {
   if (controller_->stepping() && !controller_->busy()) {
     controller_->StopStepping();
     circuit_->SetExecutionMarker(-1);
+    HideSteppedState();
+    run_label_->setText(QStringLiteral("Stepping stopped: the file changed"));
     UpdateRunActions();
   }
   preview_timer_.start();
@@ -556,6 +680,12 @@ void MainWindow::PreviewFinished() {
   ApplyPreview(preview);
   preview_ = std::move(preview);
   UpdateRunActions();
+  if (waiting_action_) {
+    auto action = std::move(waiting_action_);
+    waiting_action_ = nullptr;
+    run_label_->clear();
+    action();
+  }
   if (run_when_ready_ && preview_->built && !preview_->HasErrors()) {
     auto done = std::move(run_when_ready_);
     run_when_ready_ = nullptr;
@@ -567,11 +697,26 @@ void MainWindow::PreviewFinished() {
 
 void MainWindow::ApplyPreview(const Preview& preview) {
   editor_->SetDiagnostics(preview.diagnostics);
-  circuit_->SetExperiment(preview.built);
+  if (preview.built) last_good_built_ = preview.built;
+  const bool stale = !preview.built && last_good_built_;
+  const std::shared_ptr<const BuiltExperiment> shown =
+      preview.built ? std::shared_ptr<const BuiltExperiment>(preview.built) : last_good_built_;
+  circuit_->SetExperiment(shown);
+  QString first_error;
+  for (const Diagnostic& diagnostic : preview.diagnostics) {
+    if (diagnostic.severity == Diagnostic::Severity::kError) {
+      first_error = QStringLiteral("Line %1: %2")
+                        .arg(diagnostic.location.line)
+                        .arg(QString::fromStdString(diagnostic.message));
+      break;
+    }
+  }
+  circuit_->SetStale(stale ? first_error : QString());
+  if (anneal_stops_action_) anneal_stops_action_->setVisible(preview.built && preview.built->schedule);
   inspector_->SetExperiment(preview.built, preview.points.size(),
                             preview.experiment && preview.experiment->settings.seed.has_value());
   inspector_->ShowOperation(circuit_->selected_operation());
-  annealing_->SetExperiment(preview.built);
+  annealing_->SetExperiment(shown);
 
   int errors = 0;
   int warnings = 0;
@@ -858,19 +1003,31 @@ bool MainWindow::CheckRunnable(bool ask_for_long_runs) {
 QString MainWindow::Provenance() const {
   const std::string text = editor_->toPlainText().toStdString();
   const BuildInfo build = CurrentBuildInfo();
-  return QStringLiteral("experiment: %1 (fingerprint %2)\nneQsim %3, commit %4, %5")
+  return QStringLiteral("program: %1 (fingerprint %2)\nneQsim %3, commit %4, %5")
       .arg(file_path_.isEmpty() ? title_ : file_path_, QString::fromStdString(Fingerprint(text)),
            QString::fromStdString(build.version), QString::fromStdString(build.commit),
            QString::fromStdString(build.flags));
 }
 
+bool MainWindow::WaitForPreview(std::function<void()> action) {
+  const bool current = preview_ && !preview_pending_ && !preview_timer_.isActive() &&
+                       !preview_watcher_->isRunning() && preview_->generation == preview_generation_;
+  if (current) return false;
+  // The file is still being read (just opened, or just edited): do this
+  // once it is, rather than judge it by the previous text.
+  waiting_action_ = std::move(action);
+  run_label_->setText(QStringLiteral("Reading the program…"));
+  return true;
+}
+
 void MainWindow::Run() {
-  if (controller_->busy() || !CheckRunnable(true)) return;
+  if (controller_->busy() || WaitForPreview([this] { Run(); }) || !CheckRunnable(true)) return;
   if (!file_path_.isEmpty() && editor_->document()->isModified()) {
     // A record must match the file on disk, so save first.
     if (!Save()) return;
   }
   circuit_->SetExecutionMarker(-1);
+  HideSteppedState();
   showing_results_of_stepping_ = false;
   rerun_original_.clear();
   RunRequest request;
@@ -889,10 +1046,12 @@ void MainWindow::Step() {
     controller_->StepToNextPause();
     return;
   }
-  if (!CheckRunnable(false)) return;
+  if (WaitForPreview([this] { Step(); }) || !CheckRunnable(false)) return;
   showing_results_of_stepping_ = true;
   BuildOptions options;
   options.base_directory = BaseDirectory().toStdString();
+  options.anneal_stops = anneal_stops_->value();
+  was_in_anneal_ = false;
   run_label_->setText(QStringLiteral("Stepping"));
   controller_->StartStepping(*preview_->experiment, options);
 }
@@ -905,13 +1064,16 @@ void MainWindow::Stop() {
   if (controller_->stepping()) {
     controller_->StopStepping();
     circuit_->SetExecutionMarker(-1);
+    HideSteppedState();
     run_label_->setText(QStringLiteral("Stepping stopped"));
     UpdateRunActions();
   }
 }
 
 void MainWindow::CheckConvergence() {
-  if (controller_->busy() || !CheckRunnable(true)) return;
+  if (controller_->busy() || WaitForPreview([this] { CheckConvergence(); }) || !CheckRunnable(true)) {
+    return;
+  }
   RunOptions options;
   options.build.base_directory = BaseDirectory().toStdString();
   run_label_->setText(QStringLiteral("Checking convergence…"));
@@ -939,7 +1101,7 @@ void MainWindow::Rerun(const QString& record_directory) {
   ParseOutcome outcome = ParseExperiment(record.experiment_text);
   if (!outcome.experiment) {
     QMessageBox::warning(this, QStringLiteral("Cannot rerun"),
-                         QStringLiteral("The record's copy of the experiment no longer parses."));
+                         QStringLiteral("The record's copy of the program no longer parses."));
     return;
   }
   RunRequest request;
@@ -948,7 +1110,7 @@ void MainWindow::Rerun(const QString& record_directory) {
   request.options.build.threads_override = record.Threads();
   request.options.build.backend_override = record.Backend();
   // Relative paths resolve against the original experiment's folder.
-  const std::string original_path = record.json.Get("experiment").Get("path").AsString();
+  const std::string original_path = record.Program().Get("path").AsString();
   request.options.build.base_directory =
       original_path.empty() ? QFileInfo(record_directory).absolutePath().toStdString()
                             : QFileInfo(QString::fromStdString(original_path)).absolutePath().toStdString();
@@ -958,6 +1120,7 @@ void MainWindow::Rerun(const QString& record_directory) {
   request.rerun_of = record_directory.toStdString();
   rerun_original_ = record_directory;
   showing_results_of_stepping_ = false;
+  HideSteppedState();
   run_label_->setText(QStringLiteral("Rerunning…"));
   controller_->StartRun(std::move(request));
 }
@@ -978,7 +1141,11 @@ void MainWindow::RunFinished(std::shared_ptr<ExperimentResults> results, const Q
       for (const auto& [name, value] : last.point) {
         caption += QStringLiteral(", %1 = %2").arg(QString::fromStdString(name)).arg(value);
       }
-      state_->SetState(*last.final_state, caption, QubitNames());
+      if (showing_results_of_stepping_) {
+        ShowSteppedState(*last.final_state, caption, true);
+      } else {
+        state_->SetState(*last.final_state, caption, QubitNames());
+      }
     }
     annealing_->SetAssignment(last.anneal ? std::optional<std::size_t>(last.anneal->result.most_likely_state)
                                           : std::nullopt);
@@ -1005,7 +1172,9 @@ void MainWindow::RunFinished(std::shared_ptr<ExperimentResults> results, const Q
 }
 
 void MainWindow::ShowPause(std::shared_ptr<StepSnapshot> snapshot) {
-  if (snapshot->next_operation >= 0) circuit_->SetExecutionMarker(snapshot->next_operation);
+  if (snapshot->next_operation >= 0) {
+    circuit_->SetExecutionMarker(snapshot->next_operation, snapshot->pause_label);
+  }
   QString caption;
   if (snapshot->finished) {
     caption = QStringLiteral("Final state (stepping finished)");
@@ -1016,11 +1185,40 @@ void MainWindow::ShowPause(std::shared_ptr<StepSnapshot> snapshot) {
                   .arg(snapshot->pause_number)
                   .arg(snapshot->pause_label);
   }
-  state_->SetState(snapshot->state, caption, QubitNames());
-  ShowTab(QStringLiteral("State"));
+  const bool first_stop = snapshot->pause_number == 0 && snapshot->next_operation == 0;
+  ShowSteppedState(snapshot->state, caption, !first_stop);
+  // Entering an anneal, show the qubits' Bloch vectors: each swings from
+  // +x (superposition) towards ±z (decided) as s goes from 0 to 1.
+  const auto& origins = preview_ && preview_->built ? preview_->built->origins
+                                                    : std::vector<OperationOrigin>{};
+  const int next = snapshot->next_operation;
+  const bool in_anneal = next > 0 && next <= static_cast<int>(origins.size()) &&
+                         origins[static_cast<std::size_t>(next - 1)].from_anneal;
+  if (in_anneal && !was_in_anneal_) stepped_state_->ShowPage(QStringLiteral("Bloch vectors"));
+  was_in_anneal_ = in_anneal;
+  // Stay where the user is: the panel under the diagram follows the run,
+  // and the State tab shows the same state. Only from another tab, go to
+  // the diagram, where the run's position is marked.
+  const QString current = tabs_->tabText(tabs_->currentIndex());
+  if (current != QStringLiteral("Circuit") && current != QStringLiteral("State")) {
+    ShowTab(QStringLiteral("Circuit"));
+  }
   run_label_->setText(snapshot->finished ? QStringLiteral("Stepping finished") : caption.section(" —", 0, 0));
   UpdateRunActions();
 }
+
+void MainWindow::ShowSteppedState(const quantum::QuantumState& state, const QString& caption,
+                                  bool continue_trail) {
+  state_->SetState(state, caption, QubitNames(), continue_trail);
+  stepped_state_->SetState(state, caption, QubitNames(), continue_trail);
+  if (!stepped_state_->isVisible()) {
+    stepped_state_->show();
+    const int total = circuit_splitter_->height();
+    circuit_splitter_->setSizes({total * 11 / 20, total * 9 / 20});
+  }
+}
+
+void MainWindow::HideSteppedState() { stepped_state_->hide(); }
 
 void MainWindow::RunFailed(const QString& message, SourceLocation location) {
   run_label_->setText(QStringLiteral("Failed"));
@@ -1053,7 +1251,54 @@ void MainWindow::ShowTab(const QString& name) {
 }
 
 void MainWindow::PerformAction(const QString& action) {
-  if (action == QStringLiteral("step")) {
+  // For scripted sessions that act as a user would (and for reviews).
+  const QString argument = action.section(':', 1);
+  if (action.startsWith(QStringLiteral("open:"))) {
+    OpenFile(argument);
+  } else if (action.startsWith(QStringLiteral("tab:"))) {
+    ShowTab(argument);
+  } else if (action.startsWith(QStringLiteral("subtab:"))) {
+    annealing_->ShowSubTab(argument);
+    state_->ShowPage(argument);
+    stepped_state_->ShowPage(argument);
+  } else if (action.startsWith(QStringLiteral("text:"))) {
+    editor_->setPlainText(QString(argument).replace(QStringLiteral("\\n"), QStringLiteral("\n")));
+  } else if (action.startsWith(QStringLiteral("append:"))) {
+    editor_->moveCursor(QTextCursor::End);
+    editor_->insertPlainText(QString(argument).replace(QStringLiteral("\\n"), QStringLiteral("\n")));
+  } else if (action.startsWith(QStringLiteral("resize:"))) {
+    const QStringList size = argument.split('x');
+    if (size.size() == 2) resize(size[0].toInt(), size[1].toInt());
+  } else if (action == QStringLiteral("run")) {
+    Run();
+  } else if (action == QStringLiteral("stop")) {
+    Stop();
+  } else if (action == QStringLiteral("convergence")) {
+    CheckConvergence();
+  } else if (action == QStringLiteral("undo")) {
+    editor_->undo();
+  } else if (action == QStringLiteral("new")) {
+    NewFile();
+  } else if (action == QStringLiteral("close-dialog")) {
+    if (QWidget* dialog = QApplication::activeModalWidget()) dialog->close();
+  } else if (action.startsWith(QStringLiteral("sort:"))) {
+    // sort:<table name>:<column>, as a click on that column's heading.
+    const QStringList parts = action.split(':');
+    if (parts.size() == 3) {
+      for (QTableWidget* table : findChildren<QTableWidget*>(parts[1])) {
+        Q_EMIT table->horizontalHeader()->sectionClicked(parts[2].toInt());
+      }
+    }
+  } else if (action.startsWith(QStringLiteral("shot:"))) {
+    const QFileInfo info(argument);
+    grab().save(argument);
+    int number = 2;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+      if (widget == this || !widget->isVisible() || !widget->isWindow()) continue;
+      widget->grab().save(info.path() + "/" + info.completeBaseName() + QStringLiteral("-%1.").arg(number++) +
+                          info.suffix());
+    }
+  } else if (action == QStringLiteral("step")) {
     Step();
   } else if (action == QStringLiteral("spectrum")) {
     ShowTab(QStringLiteral("Annealing"));
@@ -1076,11 +1321,353 @@ void MainWindow::PerformAction(const QString& action) {
   } else if (action == QStringLiteral("print-text")) {
     std::fputs(editor_->toPlainText().toStdString().c_str(), stdout);
     std::fflush(stdout);
+  } else if (action == QStringLiteral("expand")) {
+    expand_action_->setChecked(!expand_action_->isChecked());
+  } else if (action == QStringLiteral("fold")) {
+    fold_action_->setChecked(!fold_action_->isChecked());
+  } else if (action.startsWith(QStringLiteral("reference:"))) {
+    const QString what = action.mid(10);
+    ShowReference(what);
+    if (reference_ && !ReferencePageForWord(what) && !reference_->ShowPage(what)) {
+      reference_->Search(what);
+    }
+  } else if (action == QStringLiteral("start-page")) {
+    ShowStartPage();
+  } else if (action == QStringLiteral("qubo")) {
+    NewFromQubo();
+  } else if (action == QStringLiteral("tour")) {
+    StartTour();
+  } else if (action == QStringLiteral("tour-next")) {
+    if (tour_) tour_->Next();
   } else if (action.startsWith(QStringLiteral("select:"))) {
     const int operation = action.mid(7).toInt();
     circuit_->SelectOperation(operation);
     OperationSelected(operation);
   }
+}
+
+// --------------------------------------------------------------- reference
+
+void MainWindow::ShowReference(const QString& page) {
+  if (!reference_) {
+    reference_ = new ReferenceWindow(this);
+    reference_->setAttribute(Qt::WA_DeleteOnClose);
+  }
+  bool shown = !page.isEmpty() && reference_->ShowPage(page);
+  if (!shown && !page.isEmpty()) {
+    if (const ReferencePage* found = ReferencePageForWord(page)) shown = reference_->ShowPage(found->Title());
+  }
+  if (!shown && page.isEmpty()) {
+    // F1: the word under the editor's cursor, else the tab in view.
+    if (editor_->hasFocus()) {
+      QTextCursor cursor = editor_->textCursor();
+      cursor.select(QTextCursor::WordUnderCursor);
+      if (const ReferencePage* found = ReferencePageForWord(cursor.selectedText())) {
+        shown = reference_->ShowPage(found->Title());
+      }
+      if (!shown) shown = reference_->ShowPage(QStringLiteral("editor(1)"));
+    } else if (circuit_->hasFocus() || palette_->hasFocus()) {
+      shown = reference_->ShowPage(QStringLiteral("circuit(1)"));
+    } else if (inspector_->hasFocus()) {
+      shown = reference_->ShowPage(QStringLiteral("inspector(1)"));
+    } else {
+      static const std::map<QString, QString> kTabPages = {
+          {QStringLiteral("Circuit"), QStringLiteral("circuit(1)")},
+          {QStringLiteral("Annealing"), QStringLiteral("annealing(1)")},
+          {QStringLiteral("State"), QStringLiteral("state(1)")},
+          {QStringLiteral("Results"), QStringLiteral("results(1)")},
+          {QStringLiteral("Compare"), QStringLiteral("compare(1)")}};
+      const auto found = kTabPages.find(tabs_->tabText(tabs_->currentIndex()));
+      if (found != kTabPages.end()) shown = reference_->ShowPage(found->second);
+    }
+  }
+  reference_->show();
+  reference_->raise();
+  reference_->activateWindow();
+}
+
+// -------------------------------------------------------------------- tour
+
+void MainWindow::ShowAtStartup() {
+  // Quietly, a few seconds in; it says something only if there is news.
+  QTimer::singleShot(4000, this, [this] { updates_->CheckInBackground(); });
+  // After the window has appeared and the first preview is drawn.
+  if (!QSettings().value(QStringLiteral("tour/shown"), false).toBool()) {
+    QTimer::singleShot(700, this, &MainWindow::StartTour);
+  } else if (StartPage::ShowAtStartup()) {
+    QTimer::singleShot(300, this, &MainWindow::ShowStartPage);
+  }
+}
+
+// ------------------------------------------------------------ start page
+
+void MainWindow::ShowStartPage() {
+  StartPage page(this);
+  if (page.exec() != QDialog::Accepted) return;
+  switch (page.choice()) {
+    case StartPage::Choice::kNone:
+      break;
+    case StartPage::Choice::kNewProgram:
+      NewFile();
+      break;
+    case StartPage::Choice::kNewFromQubo:
+      NewFromQubo();
+      break;
+    case StartPage::Choice::kNewFolder:
+      NewFolder();
+      break;
+    case StartPage::Choice::kOpenFile: {
+      if (!MaybeSave()) break;
+      const QString path = QFileDialog::getOpenFileName(
+          this, QStringLiteral("Open program"), BaseDirectory(),
+          QStringLiteral("Programs (*.nqs *.qasm);;neQsim (*.nqs);;OpenQASM (*.qasm);;All files (*)"));
+      if (!path.isEmpty()) OpenFile(path);
+      break;
+    }
+    case StartPage::Choice::kOpenFolder:
+      OpenFolderDialog();
+      break;
+    case StartPage::Choice::kOpenPath:
+      if (QFileInfo(page.path()).isDir()) {
+        OpenFolder(page.path());
+      } else if (MaybeSave()) {
+        OpenFile(page.path());
+      }
+      break;
+    case StartPage::Choice::kOpenExample:
+      if (MaybeSave()) OpenFile(page.path(), true);
+      break;
+  }
+}
+
+void MainWindow::NewFromQubo() {
+  if (!MaybeSave()) return;
+  QuboDialog dialog(this);
+  if (dialog.exec() != QDialog::Accepted) return;
+  const QString text = dialog.ProgramText();
+  if (text.isEmpty()) return;
+  SetDocument(text, QString(), project_->folder().isEmpty() ? QDir::homePath() : project_->folder(),
+              QStringLiteral("QUBO program"));
+  editor_->document()->setModified(true);  // Unsaved until the user saves it.
+  UpdateTitle();
+  ShowTab(QStringLiteral("Annealing"));
+}
+
+void MainWindow::NewFolder() {
+  const QString parent = QFileDialog::getExistingDirectory(
+      this, QStringLiteral("Where to create the new folder"),
+      project_->folder().isEmpty() ? QDir::homePath() : QFileInfo(project_->folder()).absolutePath());
+  if (parent.isEmpty()) return;
+  bool ok = false;
+  const QString name = QInputDialog::getText(this, QStringLiteral("New folder"),
+                                             QStringLiteral("Name of the new folder in %1:")
+                                                 .arg(QDir::toNativeSeparators(parent)),
+                                             QLineEdit::Normal, QStringLiteral("programs"), &ok)
+                           .trimmed();
+  if (!ok || name.isEmpty()) return;
+  QDir directory(parent);
+  if (directory.exists(name)) {
+    QMessageBox::information(this, QStringLiteral("New folder"),
+                             QStringLiteral("%1 already exists; opening it.").arg(name));
+  } else if (!directory.mkdir(name)) {
+    QMessageBox::warning(this, QStringLiteral("New folder"),
+                         QStringLiteral("Cannot create %1 in %2.").arg(name, QDir::toNativeSeparators(parent)));
+    return;
+  }
+  OpenFolder(directory.absoluteFilePath(name));
+  statusBar()->showMessage(QStringLiteral("Folder created. New programs (Ctrl+Shift+N) are saved here."), 5000);
+}
+
+void MainWindow::OpenFolderDialog() {
+  const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Open folder"), BaseDirectory());
+  if (!folder.isEmpty()) OpenFolder(folder);
+}
+
+void MainWindow::OpenFolder(const QString& folder) {
+  const QString path = QFileInfo(folder).absoluteFilePath();
+  project_->SetFolder(path);
+  if (file_path_.isEmpty()) base_directory_ = path;
+  AddRecentFolder(path);
+  if (QDockWidget* dock = findChild<QDockWidget*>(QStringLiteral("project"))) dock->show();
+}
+
+void MainWindow::AddRecentFolder(const QString& path) {
+  QSettings settings;
+  QStringList recent = settings.value(QStringLiteral("recent_folders")).toStringList();
+  recent.removeAll(path);
+  recent.prepend(path);
+  while (recent.size() > kMaximumRecentFiles) recent.removeLast();
+  settings.setValue(QStringLiteral("recent_folders"), recent);
+}
+
+void MainWindow::StartTour() {
+  if (tour_ || !MaybeSave()) return;
+  QSettings().setValue(QStringLiteral("tour/shown"), true);
+  const QString examples = ExamplesDirectory();
+  auto open_example = [this, examples](const QString& name) {
+    if (examples.isEmpty()) return;
+    const QString path = examples + QStringLiteral("/") + name;
+    if (QFileInfo::exists(path)) OpenFile(path, true);
+  };
+  auto page = [this](const QString& name) -> QWidget* {
+    for (int i = 0; i < tabs_->count(); ++i) {
+      if (tabs_->tabText(i) == name) return tabs_->widget(i);
+    }
+    return nullptr;
+  };
+  auto dock = [this](const QString& name) -> QWidget* {
+    QDockWidget* found = findChild<QDockWidget*>(name);
+    return found && found->isVisible() ? found : nullptr;
+  };
+
+  std::vector<Tour::Step> steps;
+  steps.push_back(
+      {QStringLiteral("Welcome to neQsim Studio"),
+       QStringLiteral(
+           "neQsim Studio simulates quantum circuits and quantum annealing on this computer, "
+           "exactly (the full state vector, no sampling noise unless you ask for it).<p>"
+           "This tour opens the <b>Bell state</b> example and walks through the window in about "
+           "two minutes. The window stays usable, so try things as you go. "
+           "<b>Esc</b> ends the tour; <i>Help &gt; Guided tour</i> brings it back."),
+       nullptr,
+       [this, open_example] {
+         Stop();
+         open_example(QStringLiteral("bell.nqs"));
+         ShowTab(QStringLiteral("Circuit"));
+       }});
+  steps.push_back(
+      {QStringLiteral("The program file"),
+       QStringLiteral(
+           "A program is a short text file. This one makes two qubits (<code>qubits 2</code>), "
+           "applies <code>h</code> then <code>cx</code>, pauses after each, and measures 1000 "
+           "times.<p>Everything on the right is rebuilt from this text as you type: try changing "
+           "<code>cx</code> to <code>cz</code>. Mistakes are underlined, and the status bar says "
+           "what is wrong."),
+       [this] { return static_cast<QWidget*>(editor_); },
+       nullptr});
+  steps.push_back(
+      {QStringLiteral("The circuit diagram"),
+       QStringLiteral(
+           "The diagram shows what will run, one column per time step. A loop is drawn once, "
+           "framed, with an arrow back to its start (untick <b>Fold loops</b> to unroll it). "
+           "Each wire is a qubit; |0⟩ is its starting state.<p>Click a gate to select "
+           "its line in the file; <b>Delete</b> removes it. Red dashed lines are <b>pauses</b>, "
+           "where stepping stops. <b>Ctrl + wheel</b> zooms."),
+       [this] { return static_cast<QWidget*>(diagram_scroll_); },
+       [this] { ShowTab(QStringLiteral("Circuit")); }});
+  steps.push_back(
+      {QStringLiteral("Adding gates"),
+       QStringLiteral(
+           "Drag a gate from here onto a wire. The statement is written into the file at that "
+           "point (Undo takes it out). Hover over a gate to see what it does."),
+       [this] { return static_cast<QWidget*>(palette_); },
+       nullptr});
+  steps.push_back(
+      {QStringLiteral("Custom gates"),
+       QStringLiteral(
+           "A gate you define yourself (<code>gate oracle a, b, c { ... }</code>, as in the "
+           "Grover example) is drawn as one box. Tick <b>Expand custom gates</b> (Ctrl+E) to see "
+           "the gates inside, framed with its name."),
+       [this] { return static_cast<QWidget*>(expand_box_); },
+       nullptr});
+  steps.push_back(
+      {QStringLiteral("The Inspector"),
+       QStringLiteral(
+           "The Inspector describes what is selected. Here the Hadamard gate is: its matrix "
+           "(rows and columns in the basis order shown) and numerical checks, such as whether "
+           "it is unitary. With nothing selected it summarises the program."),
+       [dock] { return dock(QStringLiteral("inspector")); },
+       [this] {
+         ShowTab(QStringLiteral("Circuit"));
+         circuit_->SelectOperation(0);
+         OperationSelected(0);
+       }});
+  steps.push_back(
+      {QStringLiteral("Running"),
+       QStringLiteral(
+           "<b>Run</b> (F5) simulates the program; it has just run. <b>Counts</b> shows how "
+           "often each outcome came up in the 1000 shots: about half 00 and half 11, never 01 "
+           "or 10, because the qubits are entangled.<p>The whisker on each bar is a 95% Wilson "
+           "interval: where the true probability lies, given that many samples. Saved "
+           "programs keep a record of every run."),
+       [page] { return page(QStringLiteral("Results")); },
+       [this] {
+         circuit_->SelectOperation(-1);
+         OperationSelected(-1);
+         if (!controller_->busy()) RunWhenReady([] {});
+       }});
+  steps.push_back(
+      {QStringLiteral("Stepping through"),
+       QStringLiteral(
+           "<b>Step through</b> (F10) runs to the next pause and stops. The green line on the "
+           "diagram marks how far the run has got; the panel below shows the state there.<p>"
+           "Press <b>F10</b> again to go on to the next pause, and watch the probabilities "
+           "change. <b>Stop</b> ends stepping. You stay on this tab; the State tab has the "
+           "same views full size."),
+       [this] { return static_cast<QWidget*>(circuit_splitter_); },
+       [this] {
+         ShowTab(QStringLiteral("Circuit"));
+         if (controller_->stepping()) Stop();
+         Step();
+       }});
+  steps.push_back(
+      {QStringLiteral("The state"),
+       QStringLiteral(
+           "Four views of the state: <b>Amplitudes</b> (largest first, with phases), "
+           "<b>Probabilities</b>, <b>Bloch vectors</b> (one sphere per qubit: an arrow shorter "
+           "than the sphere means that qubit is entangled with the others) and "
+           "<b>Entanglement</b> (entropy across each cut, in bits)."),
+       [page] { return page(QStringLiteral("State")); },
+       [this] { ShowTab(QStringLiteral("State")); }});
+  steps.push_back(
+      {QStringLiteral("Quantum annealing"),
+       QStringLiteral(
+           "This is the <b>MaxCut</b> example: a problem on a graph, solved by annealing. The "
+           "problem's terms and graph are on the left.<p><b>Schedule</b> plots how the "
+           "Hamiltonian H(s) = A(s)·H<sub>D</sub> + B(s)·H<sub>P</sub> changes as the anneal "
+           "goes from s = 0 to 1. <span style='color:#0072b2'><b>Blue A(s)</b></span> is the "
+           "driver: it starts strong, holding every qubit in superposition. "
+           "<span style='color:#d55e00'><b>Orange B(s)</b></span> is the problem: it takes "
+           "over by the end, so the qubits settle into a good answer. Drag the points to "
+           "reshape them.<p><b>Spectrum</b> shows the energy gap that sets how slowly you must "
+           "anneal; <b>Watch</b> records the anneal as it runs."),
+       [page] { return page(QStringLiteral("Annealing")); },
+       [this, open_example] {
+         Stop();
+         open_example(QStringLiteral("maxcut.nqs"));
+         ShowTab(QStringLiteral("Annealing"));
+         annealing_->ShowSubTab(QStringLiteral("Schedule"));
+       }});
+  steps.push_back(
+      {QStringLiteral("Comparing runs"),
+       QStringLiteral(
+           "Once a program is saved, every run is recorded in a <code>runs</code> folder "
+           "next to it: the file as it was, the seed, the exact build and all results. "
+           "<b>Compare</b> lists the records, puts two side by side, and reruns any of them "
+           "exactly."),
+       [page] { return page(QStringLiteral("Compare")); },
+       [this] { ShowTab(QStringLiteral("Compare")); }});
+  steps.push_back(
+      {QStringLiteral("Before you run"),
+       QStringLiteral(
+           "The status bar shows the first problem in the file (or ✔ No problems) and what a "
+           "run will cost, memory and time, estimated before it starts. Runs that would not "
+           "fit in memory are refused."),
+       [this] { return static_cast<QWidget*>(statusBar()); },
+       [this] { ShowTab(QStringLiteral("Circuit")); }});
+  steps.push_back(
+      {QStringLiteral("Where next"),
+       QStringLiteral(
+           "The examples are a good place to start: Grover search, phase estimation, GHZ "
+           "states, Landau–Zener, spin glasses and more. Opening one gives you a copy, so the "
+           "originals stay as they are.<p><b>F1</b> opens the reference manual, at the page "
+           "for the word under the cursor; search it for any keyword. <i>Help &gt; Guided "
+           "tour</i> shows this tour again."),
+       [dock] { return dock(QStringLiteral("project")); },
+       nullptr});
+
+  tour_ = new Tour(this, std::move(steps));
+  tour_->Start();
 }
 
 // ----------------------------------------------------------------- exports
@@ -1106,7 +1693,7 @@ void MainWindow::ExportQasm() {
 
 void MainWindow::ExportExpanded() {
   if (!preview_ || !preview_->built) return;
-  const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export expanded experiment"),
+  const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Export expanded program"),
                                                     BaseDirectory() + "/expanded.nqs",
                                                     QStringLiteral("neQsim (*.nqs)"));
   if (path.isEmpty()) return;
@@ -1205,7 +1792,7 @@ void MainWindow::ShowLanguageHelp() {
       "\n"
       "OpenQASM 2 and 3 files open directly.\n");
   TextDialog dialog(QStringLiteral("Language reference"),
-                    QStringLiteral("The experiment file format at a glance. The full reference is "
+                    QStringLiteral("The program file format at a glance. The full reference is "
                                    "docs/nqs_format.md."),
                     summary, this);
   dialog.exec();

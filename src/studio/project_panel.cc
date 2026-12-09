@@ -64,6 +64,11 @@ void ProjectPanel::SetCurrentFile(const QString& file_path) {
   Refresh();
 }
 
+void ProjectPanel::SetFolder(const QString& folder) {
+  folder_ = folder;
+  Refresh();
+}
+
 void ProjectPanel::Refresh() {
   clear();
   const QStringList filters = {QStringLiteral("*.nqs"), QStringLiteral("*.qasm")};
@@ -79,9 +84,9 @@ void ProjectPanel::Refresh() {
   }
   examples->setExpanded(true);
 
-  if (current_file_.isEmpty()) return;
+  if (current_file_.isEmpty() && folder_.isEmpty()) return;
   const QFileInfo current(current_file_);
-  const QDir folder = current.absoluteDir();
+  const QDir folder = folder_.isEmpty() ? current.absoluteDir() : QDir(folder_);
   if (folder.canonicalPath() == QDir(examples_directory).canonicalPath()) return;
 
   auto* experiments = new QTreeWidgetItem(this, {folder.dirName() + "/"});

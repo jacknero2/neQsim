@@ -14,13 +14,14 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include "gui/table_sorting.h"
+
 namespace neqsim::gui {
 
 namespace {
 
 QTableWidgetItem* Cell(const QString& text, bool right = false) {
-  auto* item = new QTableWidgetItem(text);
-  item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+  auto* item = new SortableItem(text);
   if (right) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
   return item;
 }
@@ -65,6 +66,7 @@ ConvergenceDialog::ConvergenceDialog(const ConvergenceReport& report, QWidget* p
                                     QStringLiteral("Verdict")});
   table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   table->verticalHeader()->setVisible(false);
+  MakeSortable(table);
   for (std::size_t i = 0; i < report.rows.size(); ++i) {
     const ConvergenceRow& row = report.rows[i];
     const int r = static_cast<int>(i);
@@ -108,6 +110,7 @@ SelfTestDialog::SelfTestDialog(QWidget* parent)
                                      QStringLiteral("Detail"), QStringLiteral("Time")});
   table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
   table_->verticalHeader()->setVisible(false);
+  MakeSortable(table_);
   layout->addWidget(table_, 1);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

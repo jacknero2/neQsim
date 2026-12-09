@@ -27,14 +27,30 @@ class Inspector : public QTextBrowser {
   void ShowOperation(int operation);  // -1: the experiment summary.
 
   // H_P written out in Unicode, e.g. "−1 Z₀Z₁ + 0.5 Z₂ + 3".
+  // H_P as LaTeX on one line, terms grouped by coefficient, at most
+  // `maximum_terms` of them (then ⋯).
+  static QString HamiltonianLatex(const quantum::IsingProblem& problem, int maximum_terms);
   static QString HamiltonianText(const quantum::IsingProblem& problem,
                                  int maximum_terms = 60);
 
  Q_SIGNALS:
   void LocationClicked(neqsim::SourceLocation location);
 
+ protected:
+  void resizeEvent(QResizeEvent* event) override;
+
  private:
+  int shown_operation_ = -1;  // The operation shown, or -1 for the summary.
+  int rendered_width_ = 0;    // The view's width when it was drawn.
+  bool redraw_pending_ = false;
   QString SummaryHtml() const;
+  // The problem Hamiltonian: its general form, then its couplings, fields
+  // and constant, typeset.
+  QString ProblemHtml(const quantum::IsingProblem& problem) const;
+  // A formula, as an image in this document fitted to its width.
+  QString Math(const QString& latex) const;
+  // A matrix on an even grid, as an image in this document.
+  QString MatrixImage(const quantum::Matrix& matrix) const;
   QString OperationHtml(int operation) const;
 
   std::shared_ptr<const BuiltExperiment> built_;

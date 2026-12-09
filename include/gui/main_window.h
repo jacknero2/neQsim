@@ -10,6 +10,7 @@
 
 #include <QFutureWatcher>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QTimer>
 
@@ -18,7 +19,11 @@
 #include "gui/run_controller.h"
 
 class QAction;
+class QCheckBox;
+class QSpinBox;
 class QLabel;
+class QScrollArea;
+class QSplitter;
 class QProgressBar;
 class QTabWidget;
 class QToolButton;
@@ -34,6 +39,9 @@ class Inspector;
 class ProjectPanel;
 class ResultsView;
 class StateView;
+class ReferenceWindow;
+class Tour;
+class UpdateChecker;
 
 class MainWindow : public QMainWindow {
   Q_OBJECT
@@ -54,8 +62,32 @@ class MainWindow : public QMainWindow {
 
   // Scripted actions for the command line (testing and documentation
   // figures): "step", "spectrum", "watch", "select:<n>", "delete:<n>",
-  // "insert:<gate>:<qubit>:<after>", "schedule:<A>|<B>", "print-text".
+  // "insert:<gate>:<qubit>:<after>", "schedule:<A>|<B>", "print-text",
+  // "expand" (custom gates), "fold" (loops), "tour" (start it), "tour-next",
+  // "start-page", "qubo" (open those dialogs),
+  // "reference:<page or search words>", and, to act as a user would:
+  // "open:<file>", "new", "tab:<name>", "subtab:<name>", "text:<program>"
+  // (\n for new lines), "append:<text>", "undo", "run", "stop",
+  // "convergence", "resize:<w>x<h>", "sort:<table>:<column>",
+  // "close-dialog", "shot:<image>" (a screenshot mid-session).
   void PerformAction(const QString& action);
+
+  // At startup with no file to open: the guided tour on first launch,
+  // afterwards the start page (unless turned off).
+  void ShowAtStartup();
+  // The start page: new program, from a QUBO, folders, recent files.
+  void ShowStartPage();
+  void NewFromQubo();
+  void NewFolder();
+  void OpenFolderDialog();
+  // Lists `folder` in the Project panel; new programs are saved there.
+  void OpenFolder(const QString& folder);
+  // Starts the guided tour (Help > Guided tour).
+  void StartTour();
+  // Opens the reference manual at `page` ("anneal(5)"), or, when empty, at
+  // the page for what has focus: the word under the editor's cursor, or
+  // the current tab.
+  void ShowReference(const QString& page = QString());
 
  protected:
   void closeEvent(QCloseEvent* event) override;
@@ -75,6 +107,7 @@ class MainWindow : public QMainWindow {
   QString BaseDirectory() const;
   QString RunsDirectory() const;
   void AddRecentFile(const QString& path);
+  void AddRecentFolder(const QString& path);
   void UpdateRecentMenu();
 
   // The live preview.
@@ -95,6 +128,9 @@ class MainWindow : public QMainWindow {
 
   // Running.
   bool CheckRunnable(bool ask_for_long_runs);
+  // If the file is still being read, keeps `action` to do once it is and
+  // returns true; otherwise returns false (go ahead now).
+  bool WaitForPreview(std::function<void()> action);
   void Run();
   void Step();
   void Stop();
@@ -106,6 +142,12 @@ class MainWindow : public QMainWindow {
   void RunFailed(const QString& message, SourceLocation location);
   void UpdateRunActions();
   QString Provenance() const;
+  // The state at a pause, in the panel under the diagram and the State tab.
+  // `continue_trail`: a later stop of the same stepped run, so the Bloch
+  // view keeps the earlier vectors as a path.
+  void ShowSteppedState(const quantum::QuantumState& state, const QString& caption,
+                        bool continue_trail);
+  void HideSteppedState();
 
   // Exports and help.
   void ExportQasm();
@@ -125,7 +167,11 @@ class MainWindow : public QMainWindow {
   int preview_generation_ = 0;
   bool preview_pending_ = false;
   std::optional<Preview> preview_;
+  // The last build without errors, shown (marked as stale) while the file
+  // has errors, so the diagram does not vanish at every half-typed line.
+  std::shared_ptr<const BuiltExperiment> last_good_built_;
   std::function<void()> run_when_ready_;
+  std::function<void()> waiting_action_;  // Run, Step or a check, once the file is read.
   bool showing_results_of_stepping_ = false;
   QString rerun_original_;
 
@@ -135,6 +181,14 @@ class MainWindow : public QMainWindow {
   CodeEditor* editor_;
   QTabWidget* tabs_;
   GatePalette* palette_;
+  QCheckBox* expand_box_;
+  QCheckBox* fold_box_;
+  QSpinBox* anneal_stops_;  // Stops per anneal while stepping.
+  QAction* anneal_stops_action_ = nullptr;  // Shown only for programs with an anneal.
+  bool was_in_anneal_ = false;              // The last stop was inside an anneal.
+  QScrollArea* diagram_scroll_;
+  QSplitter* circuit_splitter_;
+  StateView* stepped_state_;  // Under the diagram while stepping.
   CircuitView* circuit_;
   Inspector* inspector_;
   AnnealingView* annealing_;
@@ -153,7 +207,13 @@ class MainWindow : public QMainWindow {
   QAction* step_action_;
   QAction* stop_action_;
   QAction* convergence_action_;
+  QAction* expand_action_;
+  QAction* fold_action_;
   QMenu* recent_menu_;
+
+  QPointer<Tour> tour_;
+  UpdateChecker* updates_;
+  QPointer<ReferenceWindow> reference_;
 };
 
 }  // namespace neqsim::gui

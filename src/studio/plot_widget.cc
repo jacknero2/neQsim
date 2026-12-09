@@ -123,7 +123,8 @@ void Settle(Axis* axis, bool any) {
   }
   if (axis->maximum - axis->minimum <
       1e-12 * std::max(1.0, std::abs(axis->maximum))) {
-    const double pad = std::max(1e-12, std::abs(axis->maximum) * 0.1);
+    // A single value: a range around it (around 0, a unit range).
+    const double pad = axis->maximum == 0.0 ? 1.0 : std::abs(axis->maximum) * 0.1;
     axis->minimum -= pad;
     axis->maximum += pad;
     if (axis->minimum == axis->maximum) axis->maximum += 1.0;
@@ -147,6 +148,42 @@ int CountUndrawable(const PlotData& data, const Axis& x_axis,
     }
   }
   return count;
+}
+
+QFont PlotFont() {
+  QFont font;
+  font.setPixelSize(kFontPixels);
+  return font;
+}
+
+// Series shown in the legend; empty for no legend.
+std::vector<std::size_t> LegendSeries(const PlotData& data) {
+  std::vector<std::size_t> named;
+  for (std::size_t s = 0; s < data.series.size(); ++s) {
+    if (!data.series[s].name.isEmpty()) named.push_back(s);
+  }
+  const bool shown = named.size() > 1 ||
+                     (named.size() == 1 && data.series.size() == 1 && !data.y_label.isEmpty() &&
+                      data.series[0].name != data.y_label);
+  return shown ? named : std::vector<std::size_t>{};
+}
+
+double LegendWidth(const PlotData& data) {
+  const QFontMetricsF metrics(PlotFont());
+  double width = 0.0;
+  for (std::size_t s : LegendSeries(data)) {
+    width = std::max(width, metrics.horizontalAdvance(data.series[s].name));
+  }
+  return width + 32;
+}
+
+// Height of the strip under the plot for a legend too wide to sit inside
+// it without hiding the data; 0 when it fits inside.
+double LegendBelowHeight(const PlotData& data, const QRectF& area) {
+  const std::size_t entries = LegendSeries(data).size();
+  if (entries == 0) return 0.0;
+  const double frame_width = area.width() - 72.0 - 18.0;
+  return LegendWidth(data) > 0.55 * frame_width ? 18.0 * static_cast<double>(entries) + 4.0 : 0.0;
 }
 
 Layout ComputeLayout(const PlotData& data, const QRectF& area) {
@@ -202,6 +239,10 @@ Layout ComputeLayout(const PlotData& data, const QRectF& area) {
   } else {
     Settle(&layout.x_axis, any_x);
   }
+  if (data.x_minimum < data.x_maximum && !layout.x_axis.logarithmic && !layout.bars) {
+    layout.x_axis.minimum = std::min(data.x_minimum, x_low);
+    layout.x_axis.maximum = std::max(data.x_maximum, x_high);
+  }
   Settle(&layout.y_axis, any_y);
   if (data.y_minimum < data.y_maximum && !layout.y_axis.logarithmic) {
     layout.y_axis.minimum = std::min(data.y_minimum, layout.y_axis.minimum);
@@ -220,10 +261,59 @@ Layout ComputeLayout(const PlotData& data, const QRectF& area) {
   const double bottom =
       rotated_labels ? 26.0 + 7.5 * std::min(longest, 24) : 44.0;
   const double top = data.title.isEmpty() ? 14.0 : 30.0;
+  const double legend = LegendBelowHeight(data, area);
   layout.frame = QRectF(area.left() + 72.0, area.top() + top,
                         std::max(10.0, area.width() - 72.0 - 18.0),
-                        std::max(10.0, area.height() - top - bottom));
+                        std::max(10.0, area.height() - top - bottom - legend));
   return layout;
+}
+
+// Bars are never wider than this, however few there are.
+constexpr double kWidestBar = 64.0;
+
+double BarWidth(const Layout& layout) {
+  const double slot = std::abs(layout.ScreenX(1.0) - layout.ScreenX(0.0));
+  return std::min(slot * 0.8, kWidestBar * layout.bar_series) / std::max(1, layout.bar_series);
+}
+
+// How many plotted points (and bars) a legend at `box` would cover.
+int LegendOverlap(const PlotData& data, const Layout& layout, const QRectF& box) {
+  const QRectF covered = box.adjusted(-4, -4, 4, 4);
+  int overlap = 0;
+  for (const PlotSeries& series : data.series) {
+    const std::size_t size = std::min(series.x.size(), series.y.size());
+    QPointF previous;
+    bool has_previous = false;
+    for (std::size_t i = 0; i < size; ++i) {
+      if (!layout.x_axis.Accepts(series.x[i]) || !layout.y_axis.Accepts(series.y[i])) {
+        has_previous = false;
+        continue;
+      }
+      const QPointF point(layout.ScreenX(series.x[i]), layout.ScreenY(series.y[i]));
+      if (series.style == PlotSeries::Style::kBars) {
+        const double width = BarWidth(layout);
+        const double base = layout.ScreenY(std::max(0.0, layout.y_axis.minimum));
+        if (covered.intersects(QRectF(point.x() - width / 2, std::min(point.y(), base), width,
+                                      std::abs(base - point.y())))) {
+          overlap += 4;
+        }
+        continue;
+      }
+      if (covered.contains(point)) overlap += 2;
+      // Lines between points count too.
+      if (has_previous && series.style != PlotSeries::Style::kPoints) {
+        for (int k = 1; k < 8; ++k) {
+          if (covered.contains(previous + (point - previous) * (k / 8.0))) ++overlap;
+        }
+      }
+      if (i < series.high.size() && covered.contains(QPointF(point.x(), layout.ScreenY(series.high[i])))) {
+        ++overlap;
+      }
+      previous = point;
+      has_previous = true;
+    }
+  }
+  return overlap;
 }
 
 QString CsvField(const QString& text) {
@@ -309,7 +399,6 @@ void PlotWidget::Render(const PlotData& data, QPainter& painter,
   QFont font = painter.font();
   font.setPixelSize(kFontPixels);
   painter.setFont(font);
-  const QFontMetricsF metrics(font);
 
   const Layout layout = ComputeLayout(data, area);
   const QRectF& frame = layout.frame;
@@ -378,7 +467,8 @@ void PlotWidget::Render(const PlotData& data, QPainter& painter,
   painter.drawRect(frame);
 
   // Axis labels.
-  painter.drawText(QRectF(frame.left(), area.bottom() - 18, frame.width(), 16),
+  const double legend_below = LegendBelowHeight(data, area);
+  painter.drawText(QRectF(frame.left(), area.bottom() - 18 - legend_below, frame.width(), 16),
                    Qt::AlignHCenter | Qt::AlignVCenter, data.x_label);
   painter.save();
   painter.translate(area.left() + 12, frame.center().y());
@@ -416,8 +506,7 @@ void PlotWidget::Render(const PlotData& data, QPainter& painter,
     };
 
     if (series.style == PlotSeries::Style::kBars) {
-      const double slot = std::abs(layout.ScreenX(1.0) - layout.ScreenX(0.0));
-      const double width = slot * 0.8 / std::max(1, layout.bar_series);
+      const double width = BarWidth(layout);
       const double offset =
           (bar_index - (layout.bar_series - 1) / 2.0) * width;
       const double base = layout.y_axis.logarithmic
@@ -474,8 +563,7 @@ void PlotWidget::Render(const PlotData& data, QPainter& painter,
       }
       double x = layout.ScreenX(series.x[i]);
       if (series.style == PlotSeries::Style::kBars) {
-        const double slot = std::abs(layout.ScreenX(1.0) - layout.ScreenX(0.0));
-        const double width = slot * 0.8 / std::max(1, layout.bar_series);
+        const double width = BarWidth(layout);
         x += (bar_index - 1 - (layout.bar_series - 1) / 2.0) * width;
       }
       const double top = layout.ScreenY(series.high[i]);
@@ -488,33 +576,49 @@ void PlotWidget::Render(const PlotData& data, QPainter& painter,
   painter.setClipping(false);
 
   // Legend.
-  std::vector<std::size_t> named;
-  for (std::size_t s = 0; s < data.series.size(); ++s) {
-    if (!data.series[s].name.isEmpty()) named.push_back(s);
-  }
-  if (named.size() > 1 ||
-      (named.size() == 1 && data.series.size() == 1 && !data.y_label.isEmpty() &&
-       data.series[0].name != data.y_label)) {
-    double width = 0.0;
-    for (std::size_t s : named) {
-      width = std::max(width, metrics.horizontalAdvance(data.series[s].name));
+  const std::vector<std::size_t> named = LegendSeries(data);
+  if (!named.empty()) {
+    // Inside, in the corner where it hides the least data; under the plot
+    // when it is too wide for that.
+    const QSizeF box_size(LegendWidth(data), 18.0 * static_cast<double>(named.size()) + 6);
+    const QRectF candidates[] = {
+        QRectF(QPointF(frame.right() - box_size.width() - 8, frame.top() + 6), box_size),
+        QRectF(QPointF(frame.left() + 8, frame.top() + 6), box_size),
+        QRectF(QPointF(frame.right() - box_size.width() - 8, frame.bottom() - box_size.height() - 6),
+               box_size),
+        QRectF(QPointF(frame.left() + 8, frame.bottom() - box_size.height() - 6), box_size),
+    };
+    QRectF box = candidates[0];
+    if (legend_below > 0.0) {
+      box = QRectF(QPointF(frame.left(), area.bottom() - legend_below - 2), box_size);
+    } else {
+      int least = LegendOverlap(data, layout, box);
+      for (const QRectF& candidate : candidates) {
+        const int overlap = LegendOverlap(data, layout, candidate);
+        if (overlap < least) {
+          least = overlap;
+          box = candidate;
+        }
+      }
+      painter.setPen(QColor(200, 200, 200));
+      painter.setBrush(QColor(255, 255, 255, 230));
+      painter.drawRect(box);
+      painter.setBrush(Qt::NoBrush);
     }
-    const QRectF box(frame.right() - width - 40, frame.top() + 6, width + 32,
-                     18.0 * static_cast<double>(named.size()) + 6);
-    painter.setPen(QColor(200, 200, 200));
-    painter.setBrush(QColor(255, 255, 255, 230));
-    painter.drawRect(box);
-    painter.setBrush(Qt::NoBrush);
     double y = box.top() + 12;
     for (std::size_t s : named) {
       const PlotSeries& series = data.series[s];
       const QColor color = series.color.isValid()
                                ? series.color
                                : PaletteColor(static_cast<int>(s));
-      QPen pen(color, 2.0);
-      if (series.dashed) pen.setStyle(Qt::DashLine);
-      painter.setPen(pen);
-      painter.drawLine(QPointF(box.left() + 6, y), QPointF(box.left() + 22, y));
+      if (series.style == PlotSeries::Style::kBars) {
+        painter.fillRect(QRectF(box.left() + 8, y - 5, 12, 10), color);
+      } else {
+        QPen pen(color, 2.0);
+        if (series.dashed) pen.setStyle(Qt::DashLine);
+        painter.setPen(pen);
+        painter.drawLine(QPointF(box.left() + 6, y), QPointF(box.left() + 22, y));
+      }
       painter.setPen(Qt::black);
       painter.drawText(QPointF(box.left() + 26, y + 4), series.name);
       y += 18;

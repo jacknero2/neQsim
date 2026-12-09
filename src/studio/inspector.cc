@@ -2,9 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <vector>
 
+#include <QResizeEvent>
+#include <QTimer>
+#include <QScrollBar>
 #include <QUrl>
 
+#include "gui/math_text.h"
 #include "simulator_backend/gates.h"
 #include "simulator_backend/matrix.h"
 #include "simulator_backend/observable.h"
@@ -28,20 +34,95 @@ QString MatrixHtml(const quantum::Matrix& matrix) {
     return QStringLiteral("<p><i>%1 × %1 matrix (too large to list)</i></p>")
         .arg(matrix.rows());
   }
-  QString html = QStringLiteral(
-      "<table cellspacing='0' cellpadding='3' style='font-family:monospace; "
-      "border-left:2px solid #555; border-right:2px solid #555;'>");
+  // Monospaced text, each column as wide as its widest entry, so the
+  // columns line up exactly and stay compact (a lone 0.7071−0.7071i widens
+  // only its own column).
+  std::vector<QString> texts;
+  std::vector<int> widest(matrix.columns(), 1);
   for (std::size_t row = 0; row < matrix.rows(); ++row) {
-    html += "<tr>";
     for (std::size_t column = 0; column < matrix.columns(); ++column) {
-      const auto value = matrix(row, column);
-      const bool zero = std::abs(value) < 5e-13;
-      html += QStringLiteral("<td align='right' style='color:%1'>%2</td>")
-                  .arg(zero ? "#bbb" : "#000", FormatComplex(value));
+      texts.push_back(FormatComplex(matrix(row, column)));
+      widest[column] = std::max(widest[column], static_cast<int>(texts.back().size()));
     }
-    html += "</tr>";
   }
-  return html + "</table>";
+  // Brackets drawn with text, so a matrix wider than the panel scrolls
+  // sideways instead of being cut off.
+  const std::size_t rows = matrix.rows();
+  auto bracket = [rows](std::size_t row, bool left) {
+    if (rows == 1) return QString(left ? QChar('[') : QChar(']'));
+    if (row == 0) return QString(left ? QChar(0x23A1) : QChar(0x23A4));
+    if (row + 1 == rows) return QString(left ? QChar(0x23A3) : QChar(0x23A6));
+    return QString(left ? QChar(0x23A2) : QChar(0x23A5));
+  };
+  QString html = QStringLiteral("<p style='font-family:monospace; white-space:pre%1'>")
+                     .arg(matrix.columns() > 4 ? QStringLiteral("; font-size:small") : QString());
+  std::size_t index = 0;
+  for (std::size_t row = 0; row < rows; ++row) {
+    html += QStringLiteral("<span style='color:#555'>%1</span>").arg(bracket(row, true));
+    for (std::size_t column = 0; column < matrix.columns(); ++column, ++index) {
+      const QString& text = texts[index];
+      const int gap = widest[column] - static_cast<int>(text.size()) + (column == 0 ? 1 : 2);
+      const bool zero = std::abs(matrix(row, column)) < 5e-13;
+      html += QString(gap, QChar(0x00A0)) +
+              QStringLiteral("<span style='color:%1'>%2</span>")
+                  .arg(zero ? "#bbb" : "#000", text.toHtmlEscaped());
+    }
+    html += QStringLiteral("&nbsp;<span style='color:#555'>%1</span>").arg(bracket(row, false));
+    if (row + 1 < rows) html += QStringLiteral("<br>");
+  }
+  return html + "</p>";
+}
+
+// "−π/4" when `value` is a simple multiple of π, else empty.
+QString PiMultiple(double value) {
+  if (value == 0.0) return QString();
+  for (int denominator = 1; denominator <= 16; ++denominator) {
+    const double numerator = value / std::numbers::pi * denominator;
+    const double rounded = std::round(numerator);
+    if (rounded == 0.0 || std::abs(numerator - rounded) > 1e-9) continue;
+    const long long whole = std::llabs(static_cast<long long>(rounded));
+    QString text = value < 0 ? QString(QChar(0x2212)) : QString();
+    text += (whole == 1 ? QString() : QString::number(whole)) + QStringLiteral("π");
+    if (denominator > 1) text += QStringLiteral("/%1").arg(denominator);
+    return text;
+  }
+  return QString();
+}
+
+// Terms of one kind grouped by coefficient, largest magnitude first:
+// "0.5 (Z_0 Z_1 + Z_1 Z_2 + ...)", a few terms to a line.
+QStringList GroupedTermLines(const std::vector<std::pair<double, QString>>& terms) {
+  constexpr int kTermsPerLine = 4;
+  std::vector<double> coefficients;
+  for (const auto& [coefficient, text] : terms) {
+    if (std::find(coefficients.begin(), coefficients.end(), coefficient) == coefficients.end()) {
+      coefficients.push_back(coefficient);
+    }
+  }
+  std::stable_sort(coefficients.begin(), coefficients.end(),
+                   [](double a, double b) { return std::abs(a) > std::abs(b); });
+  QStringList lines;
+  for (double coefficient : coefficients) {
+    QStringList group;
+    for (const auto& [term_coefficient, text] : terms) {
+      if (term_coefficient == coefficient) group << text;
+    }
+    const QString factor = coefficient == 1.0    ? QString()
+                           : coefficient == -1.0 ? QStringLiteral("-")
+                                                 : LatexNumber(coefficient) + QStringLiteral("\\,");
+    const bool bracket = group.size() > 1 && !factor.isEmpty();
+    for (int start = 0; start < group.size(); start += kTermsPerLine) {
+      QString line = group.mid(start, kTermsPerLine).join(QStringLiteral(" + "));
+      const bool first = start == 0;
+      const bool last = start + kTermsPerLine >= group.size();
+      if (first) line = factor + (bracket ? QStringLiteral("\\left(") : QString()) + line;
+      else line = QStringLiteral("\\quad + ") + line;
+      if (!last) line += QStringLiteral(" +");
+      else if (bracket) line += QStringLiteral("\\right)");
+      lines << line;
+    }
+  }
+  return lines;
 }
 
 // Largest entry of |A - B|.
@@ -106,7 +187,75 @@ void Inspector::SetExperiment(std::shared_ptr<const BuiltExperiment> built,
 }
 
 void Inspector::ShowOperation(int operation) {
+  shown_operation_ = operation;
+  rendered_width_ = viewport()->width();
   setHtml(operation < 0 ? SummaryHtml() : OperationHtml(operation));
+}
+
+void Inspector::resizeEvent(QResizeEvent* event) {
+  QTextBrowser::resizeEvent(event);
+  // Formulas and matrices are fitted to the width: draw them again for a
+  // new one. Later, not here (drawing can itself add a scroll bar, which
+  // resizes the view), and not for a change as small as a scroll bar.
+  if (!built_ || std::abs(viewport()->width() - rendered_width_) <= 24 || redraw_pending_) return;
+  redraw_pending_ = true;
+  QTimer::singleShot(0, this, [this] {
+    redraw_pending_ = false;
+    const int scroll = verticalScrollBar()->value();
+    ShowOperation(shown_operation_);
+    verticalScrollBar()->setValue(scroll);
+  });
+}
+
+QString Inspector::HamiltonianLatex(const quantum::IsingProblem& problem, int maximum_terms) {
+  std::vector<std::pair<double, QString>> terms;
+  for (const quantum::Coupling& coupling : problem.couplings()) {
+    terms.emplace_back(coupling.strength,
+                       QStringLiteral("Z_{%1} Z_{%2}").arg(coupling.first).arg(coupling.second));
+  }
+  for (int spin = 0; spin < problem.number_of_spins(); ++spin) {
+    const double field = problem.fields()[static_cast<std::size_t>(spin)];
+    if (field != 0.0) terms.emplace_back(field, QStringLiteral("Z_{%1}").arg(spin));
+  }
+  std::vector<double> coefficients;
+  for (const auto& [coefficient, text] : terms) {
+    if (std::find(coefficients.begin(), coefficients.end(), coefficient) == coefficients.end()) {
+      coefficients.push_back(coefficient);
+    }
+  }
+  QString latex = QStringLiteral("H_P = ");
+  int shown = 0;
+  bool first_group = true;
+  for (double coefficient : coefficients) {
+    QStringList group;
+    for (const auto& [term_coefficient, text] : terms) {
+      if (term_coefficient == coefficient) group << text;
+    }
+    if (shown >= maximum_terms) {
+      latex += QStringLiteral(" + \\cdots");
+      break;
+    }
+    const bool truncated = shown + group.size() > maximum_terms;
+    group = group.mid(0, std::max(1, maximum_terms - shown));
+    shown += static_cast<int>(group.size());
+    QString inner = group.join(QStringLiteral(" + "));
+    if (truncated) inner += QStringLiteral(" + \\cdots");
+    const double magnitude = std::abs(coefficient);
+    const QString sign = coefficient < 0 ? QStringLiteral(" - ") : (first_group ? QString() : QStringLiteral(" + "));
+    const bool bracket = magnitude != 1.0 && (group.size() > 1 || truncated);
+    latex += (first_group && coefficient < 0 ? QStringLiteral("-") : sign) +
+             (magnitude == 1.0 ? QString() : LatexNumber(magnitude) + QStringLiteral("\\,")) +
+             (bracket ? QStringLiteral("\\left(") + inner + QStringLiteral("\\right)") : inner);
+    first_group = false;
+    if (truncated) break;
+  }
+  if (problem.offset() != 0.0) {
+    latex += (problem.offset() < 0 ? QStringLiteral(" - ") : (first_group ? QString() : QStringLiteral(" + "))) +
+             LatexNumber(std::abs(problem.offset()));
+  } else if (first_group) {
+    latex += QStringLiteral("0");
+  }
+  return latex;
 }
 
 QString Inspector::HamiltonianText(const quantum::IsingProblem& problem,
@@ -147,12 +296,72 @@ QString Inspector::HamiltonianText(const quantum::IsingProblem& problem,
   return text.isEmpty() ? QStringLiteral("0") : text;
 }
 
+QString Inspector::Math(const QString& latex) const {
+  return MathImageHtml(document(), latex, 12.0, std::max(120, viewport()->width() - 24));
+}
+
+QString Inspector::MatrixImage(const quantum::Matrix& matrix) const {
+  std::vector<std::vector<QString>> entries(matrix.rows());
+  std::vector<std::vector<bool>> faint(matrix.rows());
+  for (std::size_t row = 0; row < matrix.rows(); ++row) {
+    for (std::size_t column = 0; column < matrix.columns(); ++column) {
+      const auto value = matrix(row, column);
+      entries[row].push_back(CompactComplex(value.real(), value.imag()));
+      faint[row].push_back(std::abs(value) < 5e-13);
+    }
+  }
+  return MatrixImageHtml(document(), entries, faint, 11.0, std::max(120, viewport()->width() - 24));
+}
+
+QString Inspector::ProblemHtml(const quantum::IsingProblem& problem) const {
+  // The general form, with only the kinds of terms the problem has.
+  QStringList general;
+  if (!problem.couplings().empty()) general << QStringLiteral("\\sum_{i<j} J_{ij}\\, Z_i Z_j");
+  bool any_field = false;
+  for (double field : problem.fields()) any_field = any_field || field != 0.0;
+  if (any_field) general << QStringLiteral("\\sum_i h_i\\, Z_i");
+  if (problem.offset() != 0.0) general << QStringLiteral("c");
+  if (general.isEmpty()) general << QStringLiteral("0");
+  QString html = QStringLiteral("<h4>Problem Hamiltonian</h4><p>%1</p>")
+                     .arg(Math(QStringLiteral("H_P = ") +
+                                                        general.join(QStringLiteral(" + "))));
+  html += QStringLiteral("<p style='color:#555'>%1 spins; spin <i>i</i> is qubit <i>i</i>, "
+                         "Z<sub>i</sub>|0⟩ = +|0⟩.</p>")
+              .arg(problem.number_of_spins());
+  auto section = [&](const QString& title, int count,
+                     const std::vector<std::pair<double, QString>>& terms) {
+    html += QStringLiteral("<p><b>%1</b> (%2)</p>").arg(title).arg(count);
+    if (terms.empty()) {
+      html += QStringLiteral("<p style='color:#777'>none</p>");
+      return;
+    }
+    for (const QString& line : GroupedTermLines(terms)) {
+      html += QStringLiteral("<p style='margin-left:10px'>%1</p>").arg(Math(line));
+    }
+  };
+  std::vector<std::pair<double, QString>> couplings;
+  for (const quantum::Coupling& coupling : problem.couplings()) {
+    couplings.emplace_back(coupling.strength,
+                           QStringLiteral("Z_{%1} Z_{%2}").arg(coupling.first).arg(coupling.second));
+  }
+  section(QStringLiteral("Couplings J<sub>ij</sub>"), static_cast<int>(couplings.size()), couplings);
+  std::vector<std::pair<double, QString>> fields;
+  for (int spin = 0; spin < problem.number_of_spins(); ++spin) {
+    const double field = problem.fields()[static_cast<std::size_t>(spin)];
+    if (field != 0.0) fields.emplace_back(field, QStringLiteral("Z_{%1}").arg(spin));
+  }
+  section(QStringLiteral("Fields h<sub>i</sub>"), static_cast<int>(fields.size()), fields);
+  html += QStringLiteral("<p><b>Constant</b> %1</p>")
+              .arg(Math(QStringLiteral("c = ") + LatexNumber(problem.offset())));
+  return html;
+}
+
 QString Inspector::SummaryHtml() const {
   if (!built_ || !built_->simulator) {
     return QStringLiteral("<p><i>Nothing to inspect: the file has errors.</i></p>");
   }
   const quantum::QuantumSimulator& simulator = *built_->simulator;
-  QString html = QStringLiteral("<h3>Experiment</h3><table cellpadding='2'>");
+  QString html = QStringLiteral("<h3>Program</h3><table cellpadding='2'>");
   auto row = [&](const QString& name, const QString& value) {
     html += QStringLiteral("<tr><td style='color:#555'>%1</td><td>%2</td></tr>")
                 .arg(name, value);
@@ -190,26 +399,26 @@ QString Inspector::SummaryHtml() const {
   if (!built_->observables.empty()) {
     html += QStringLiteral("<h4>Observables (final state)</h4><ul>");
     for (const auto& [label, sum] : built_->observables) {
-      html += QStringLiteral("<li><b>%1</b>: %2</li>")
-                  .arg(QString::fromStdString(label).toHtmlEscaped(),
-                       QString::fromStdString(sum.ToString()).toHtmlEscaped());
+      const QString name = QString::fromStdString(label);
+      const QString text = QString::fromStdString(sum.ToString());
+      // An unlabelled observable is named by its own text: say it once.
+      html += name.simplified() == text.simplified()
+                  ? QStringLiteral("<li>%1</li>").arg(text.toHtmlEscaped())
+                  : QStringLiteral("<li><b>%1</b>: %2</li>").arg(name.toHtmlEscaped(), text.toHtmlEscaped());
     }
     html += "</ul>";
   }
   if (built_->problem) {
     const quantum::IsingProblem& problem = *built_->problem;
-    html += QStringLiteral("<h4>Problem Hamiltonian</h4><p>H<sub>P</sub> = %1</p>")
-                .arg(HamiltonianText(problem).toHtmlEscaped());
-    html += QStringLiteral("<p>%1 spins, %2 couplings. Spin <i>i</i> is qubit <i>i</i>; "
-                           "Z<sub>i</sub>|0⟩ = +|0⟩.</p>")
-                .arg(problem.number_of_spins())
-                .arg(problem.couplings().size());
+    html += ProblemHtml(problem);
     if (built_->schedule) {
       const quantum::AnnealingSchedule& schedule = *built_->schedule;
-      html += QStringLiteral(
-                  "<h4>Anneal</h4><p>H(s) = A(s) H<sub>D</sub> + B(s) H<sub>P</sub>, "
-                  "H<sub>D</sub> = −Σ X<sub>i</sub>, s = t/T</p>"
-                  "<p>T = %1, %2 steps, Δt = %3, %4-order Trotter splitting</p>")
+      html += QStringLiteral("<h4>Anneal</h4><p>%1</p><p>%2</p>")
+                  .arg(MathImageHtml(document(),
+                                     QStringLiteral("H(s) = A(s)\\,H_D + B(s)\\,H_P")),
+                       MathImageHtml(document(),
+                                     QStringLiteral("H_D = -\\sum_i X_i, \\quad s = t/T")));
+      html += QStringLiteral("<p>T = %1, %2 steps, Δt = %3, %4-order Trotter splitting</p>")
                   .arg(schedule.total_time)
                   .arg(schedule.number_of_steps)
                   .arg(schedule.time_step(), 0, 'g', 4)
@@ -275,7 +484,9 @@ QString Inspector::OperationHtml(int operation) const {
       if (!gate.parameters().empty()) {
         QStringList values;
         for (double parameter : gate.parameters()) {
-          values << QString::number(parameter, 'g', 17);
+          const QString pi = PiMultiple(parameter);
+          const QString exact = QString::number(parameter, 'g', 15);
+          values << (pi.isEmpty() ? exact : QStringLiteral("%1 (%2)").arg(pi, exact));
         }
         html += QStringLiteral("<p>Parameters: %1</p>").arg(values.join(", "));
       }
@@ -283,7 +494,7 @@ QString Inspector::OperationHtml(int operation) const {
       html += QStringLiteral("<h4>Matrix</h4><p style='color:#555'>Basis order |%1⟩, "
                              "first qubit most significant</p>")
                   .arg(qubit_names.join(QString()));
-      html += MatrixHtml(matrix);
+      html += matrix.columns() <= 8 ? QStringLiteral("<p>%1</p>").arg(MatrixImage(matrix)) : MatrixHtml(matrix);
       const double unitarity = MaximumDifference(
           matrix.Adjoint() * matrix, quantum::Matrix::Identity(matrix.rows()));
       html += QStringLiteral("<h4>Checks</h4>");

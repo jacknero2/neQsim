@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 #include <QContextMenuEvent>
 #include <QDrag>
@@ -11,8 +12,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QResizeEvent>
 #include <QWheelEvent>
 
+#include "gui/plot_widget.h"
 #include "simulator_backend/gates.h"
 #include "simulator_backend/observable.h"
 
@@ -25,7 +28,23 @@ constexpr double kWireSpacing = 46.0;
 constexpr double kBoxHeight = 30.0;
 constexpr double kColumnGap = 12.0;
 constexpr double kMinimumColumnWidth = 34.0;
-constexpr double kAnnealWidth = 170.0;
+constexpr double kAnnealWidth = 240.0;
+// Wire spacing when expanded custom gates are framed: room for the
+// frame's name between wires.
+constexpr double kFramedWireSpacing = 58.0;
+// Pause labels: baseline of the first row, and the height of a row.
+constexpr double kPauseLabelBaseline = 24.0;
+constexpr double kPauseLabelRow = 16.0;
+// Small diagrams are enlarged to the space available, up to this factor.
+constexpr double kMaximumFit = 1.6;
+// Height of the arrow drawn over a folded loop, back to its start.
+constexpr double kLoopArrowHeight = 14.0;
+const QColor kLoopColor(120, 70, 170);
+// From the lowest thing drawn to the baseline of the stepping marker's label.
+constexpr double kMarkerLabelGap = 20.0;
+// One gate of the palette.
+constexpr int kPaletteCellWidth = 52;
+constexpr int kPaletteCellHeight = 34;
 
 const QColor kWireColor(90, 90, 90);
 const QColor kGateFill(232, 240, 254);
@@ -68,13 +87,20 @@ void CircuitView::SetExperiment(std::shared_ptr<const BuiltExperiment> built) {
   update();
 }
 
+void CircuitView::SetStale(const QString& reason) {
+  if (reason == stale_reason_) return;
+  stale_reason_ = reason;
+  update();
+}
+
 void CircuitView::SetLinkedOperations(std::set<int> operations) {
   linked_operations_ = std::move(operations);
   update();
 }
 
-void CircuitView::SetExecutionMarker(int next_operation) {
+void CircuitView::SetExecutionMarker(int next_operation, const QString& label) {
   execution_marker_ = next_operation;
+  execution_label_ = label;
   update();
 }
 
@@ -89,11 +115,52 @@ void CircuitView::SetZoom(double zoom) {
   update();
 }
 
+void CircuitView::SetFoldLoops(bool fold) {
+  if (fold == fold_loops_) return;
+  fold_loops_ = fold;
+  Layout();
+  UpdateSize();
+  update();
+}
+
+void CircuitView::SetExpandCustomGates(bool expand) {
+  if (expand == expand_custom_gates_) return;
+  expand_custom_gates_ = expand;
+  Layout();
+  UpdateSize();
+  update();
+}
+
+double CircuitView::Scale() const {
+  const QSize natural = DiagramSize();
+  if (natural.width() <= 0 || natural.height() <= 0) return zoom_;
+  const double fit = std::min(width() / (natural.width() * zoom_),
+                              height() / (natural.height() * zoom_));
+  return zoom_ * std::clamp(fit, 1.0, kMaximumFit);
+}
+
+void CircuitView::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  update();
+}
+
+const quantum::Operation& CircuitView::ItemOperation(const Item& item) const {
+  if (item.part >= 0) {
+    return built_->origins[static_cast<std::size_t>(item.first_operation)]
+        .parts[static_cast<std::size_t>(item.part)];
+  }
+  return *built_->simulator->operations()[static_cast<std::size_t>(item.first_operation)];
+}
+
 void CircuitView::Layout() {
   items_.clear();
+  frames_.clear();
+  pause_labels_.clear();
   column_widths_.clear();
   item_of_operation_.clear();
   number_of_qubits_ = 0;
+  top_margin_ = kTopMargin;
+  wire_spacing_ = kWireSpacing;
   if (!built_ || !built_->simulator) return;
 
   const auto& operations = built_->simulator->operations();
@@ -112,22 +179,171 @@ void CircuitView::Layout() {
     column_widths_[static_cast<std::size_t>(column)] =
         std::max(column_widths_[static_cast<std::size_t>(column)], width);
   };
+  // Places a gate, measurement or expectation value in the first column
+  // free on every wire it spans. Returns false for one without qubits.
+  auto place = [&](const quantum::Operation& operation, Item* item) {
+    const auto& qubits = operation.qubits();
+    if (qubits.empty()) return false;
+    item->top_qubit = *std::min_element(qubits.begin(), qubits.end());
+    item->bottom_qubit = *std::max_element(qubits.begin(), qubits.end());
+    int column = 0;
+    for (int q = item->top_qubit; q <= item->bottom_qubit; ++q) {
+      column = std::max(column, next_free[static_cast<std::size_t>(q)]);
+    }
+    item->column = column;
+    for (int q = item->top_qubit; q <= item->bottom_qubit; ++q) {
+      next_free[static_cast<std::size_t>(q)] = column + 1;
+    }
+    switch (operation.kind()) {
+      case quantum::OperationKind::kGate: {
+        const auto& gate = static_cast<const quantum::Gate&>(operation);
+        item->label = QString::fromStdString(
+            gate.number_of_controls() > 0 ? gate.TargetLabel() : gate.Label());
+        break;
+      }
+      case quantum::OperationKind::kMeasurement:
+      case quantum::OperationKind::kExpectationValue:
+        item->label = Readable(operation.Label());
+        break;
+    }
+    widen(column, metrics.horizontalAdvance(item->label) + 16.0);
+    return true;
+  };
+  auto add_item = [&](const Item& item) {
+    for (int operation = item.first_operation; operation <= item.last_operation; ++operation) {
+      item_of_operation_[static_cast<std::size_t>(operation)] = static_cast<int>(items_.size());
+    }
+    items_.push_back(item);
+  };
+  // After a pause nothing may be drawn left of it.
+  auto pause_barrier = [&](int operation, int column) {
+    if (!operations[static_cast<std::size_t>(operation)]->pause_after()) return;
+    barrier();
+    for (int& free : next_free) free = std::max(free, column + 1);
+  };
 
   const int count = static_cast<int>(operations.size());
+  pause_number_.assign(operations.size(), -1);
+  folded_passes_.assign(operations.size(), 0);
+  int pauses = 0;
   for (int index = 0; index < count; ++index) {
-    const bool anneal = index < static_cast<int>(built_->origins.size()) &&
-                        built_->origins[static_cast<std::size_t>(index)].from_anneal;
+    if (operations[static_cast<std::size_t>(index)]->pause_after()) pause_number_[static_cast<std::size_t>(index)] = pauses++;
+  }
+
+  // Folded loops: where each starts, where its first pass ends, and the
+  // later passes to skip.
+  std::map<int, const LoopInfo*> loop_starting_at;
+  if (fold_loops_) {
+    for (const LoopInfo& loop : built_->loops) {
+      if (loop.passes.size() < 2 || loop.passes.front().first == loop.passes.front().second) continue;
+      loop_starting_at[loop.passes.front().first] = &loop;
+      for (int operation = loop.passes.front().first; operation < loop.passes.back().second; ++operation) {
+        folded_passes_[static_cast<std::size_t>(operation)] = static_cast<int>(loop.passes.size());
+      }
+    }
+  }
+  const LoopInfo* open_loop = nullptr;
+  Frame loop_frame;
+  std::size_t loop_first_item = 0;
+  auto close_loop = [&] {
+    int last_column = loop_frame.first_column;
+    for (std::size_t i = loop_first_item; i < items_.size(); ++i) {
+      last_column = std::max(last_column, items_[i].column);
+    }
+    for (const Frame& inner : frames_) {
+      if (inner.passes == 0 && inner.first_column >= loop_frame.first_column) {
+        last_column = std::max(last_column, inner.last_column);
+      }
+    }
+    widen(last_column, kMinimumColumnWidth);
+    loop_frame.last_column = last_column;
+    double span = -kColumnGap;
+    for (int c = loop_frame.first_column; c <= last_column; ++c) {
+      span += column_widths_[static_cast<std::size_t>(c)] + kColumnGap;
+    }
+    const double needed = metrics.horizontalAdvance(loop_frame.label) + 16.0;
+    if (span < needed) {
+      widen(last_column, column_widths_[static_cast<std::size_t>(last_column)] + needed - span);
+    }
+    for (int q = loop_frame.top_qubit; q <= loop_frame.bottom_qubit; ++q) {
+      next_free[static_cast<std::size_t>(q)] =
+          std::max(next_free[static_cast<std::size_t>(q)], last_column + 1);
+    }
+    loop_frame.last_operation = open_loop->passes.back().second - 1;
+    loop_frame.first_pass_last_operation = open_loop->passes.front().second - 1;
+    // A pause right after the loop: nothing may be drawn left of it.
+    if (operations[static_cast<std::size_t>(loop_frame.last_operation)]->pause_after()) {
+      barrier();
+      for (int& free : next_free) free = std::max(free, last_column + 1);
+    }
+    frames_.push_back(loop_frame);
+    // The later passes are not drawn: their operations stand for the end
+    // of the first pass (where the stepping marker goes).
+    const int last_item = items_.size() > loop_first_item ? static_cast<int>(items_.size()) - 1 : -1;
+    for (int operation = open_loop->passes[1].first; operation < open_loop->passes.back().second;
+         ++operation) {
+      item_of_operation_[static_cast<std::size_t>(operation)] = last_item;
+    }
+    const int skip_to = open_loop->passes.back().second;
+    open_loop = nullptr;
+    return skip_to;
+  };
+
+  for (int index = 0; index < count; ++index) {
+    if (open_loop && index >= open_loop->passes.front().second) {
+      index = close_loop();
+      if (index >= count) break;
+    }
+    if (const auto starting = loop_starting_at.find(index); starting != loop_starting_at.end()) {
+      open_loop = starting->second;
+      const LoopInfo& loop = *open_loop;
+      loop_frame = Frame();
+      loop_frame.passes = static_cast<int>(loop.passes.size());
+      int top = number_of_qubits_;
+      int bottom = -1;
+      for (int operation = loop.passes.front().first; operation < loop.passes.back().second; ++operation) {
+        for (int qubit : operations[static_cast<std::size_t>(operation)]->qubits()) {
+          top = std::min(top, qubit);
+          bottom = std::max(bottom, qubit);
+        }
+      }
+      if (bottom < 0) {
+        top = 0;
+        bottom = std::max(0, number_of_qubits_ - 1);
+      }
+      loop_frame.top_qubit = top;
+      loop_frame.bottom_qubit = bottom;
+      int start = 0;
+      for (int q = top; q <= bottom; ++q) start = std::max(start, next_free[static_cast<std::size_t>(q)]);
+      for (int q = top; q <= bottom; ++q) next_free[static_cast<std::size_t>(q)] = start;
+      loop_frame.first_column = start;
+      auto number = [](double value) { return QString::number(value, 'g', 6); };
+      const double first = loop.values.front();
+      const double last = loop.values.back();
+      const double step = loop.values[1] - loop.values[0];
+      const QString range = step == 1.0 ? QStringLiteral("[%1:%2]").arg(number(first), number(last))
+                                        : QStringLiteral("[%1:%2:%3]").arg(number(first), number(step),
+                                                                           number(last));
+      loop_frame.label = QStringLiteral("for %1 in %2   ×%3")
+                             .arg(QString::fromStdString(loop.variable), range)
+                             .arg(loop.passes.size());
+      loop_first_item = items_.size();
+    }
+    const OperationOrigin* origin =
+        index < static_cast<int>(built_->origins.size())
+            ? &built_->origins[static_cast<std::size_t>(index)]
+            : nullptr;
     Item item;
     item.first_operation = index;
     item.last_operation = index;
-    item.anneal = anneal;
-    if (anneal) {
+    if (origin && origin->from_anneal) {
       // The whole anneal is one block across the register.
+      item.anneal = true;
       int last = index;
+      // One block for the whole anneal: its pauses are drawn inside it.
       while (last + 1 < count &&
              last + 1 < static_cast<int>(built_->origins.size()) &&
-             built_->origins[static_cast<std::size_t>(last + 1)].from_anneal &&
-             !operations[static_cast<std::size_t>(last)]->pause_after()) {
+             built_->origins[static_cast<std::size_t>(last + 1)].from_anneal) {
         ++last;
       }
       item.last_operation = last;
@@ -146,48 +362,64 @@ void CircuitView::Layout() {
                        .arg(last - index + 1);
       std::fill(next_free.begin(), next_free.end(), item.column + 1);
       widen(item.column, kAnnealWidth);
+      add_item(item);
+      pause_barrier(last, item.column);
       index = last;
-    } else {
-      const quantum::Operation& operation = *operations[static_cast<std::size_t>(index)];
+      continue;
+    }
+
+    const quantum::Operation& operation = *operations[static_cast<std::size_t>(index)];
+    if (expand_custom_gates_ && origin && !origin->parts.empty()) {
+      // The parts, side by side inside a frame over the call's wires.
       const auto& qubits = operation.qubits();
-      if (qubits.empty()) continue;
-      item.top_qubit = *std::min_element(qubits.begin(), qubits.end());
-      item.bottom_qubit = *std::max_element(qubits.begin(), qubits.end());
-      int column = 0;
-      for (int q = item.top_qubit; q <= item.bottom_qubit; ++q) {
-        column = std::max(column, next_free[static_cast<std::size_t>(q)]);
+      Frame frame;
+      frame.operation = index;
+      frame.label = QString::fromStdString(operation.Label());
+      frame.top_qubit = *std::min_element(qubits.begin(), qubits.end());
+      frame.bottom_qubit = *std::max_element(qubits.begin(), qubits.end());
+      int start = 0;
+      for (int q = frame.top_qubit; q <= frame.bottom_qubit; ++q) {
+        start = std::max(start, next_free[static_cast<std::size_t>(q)]);
       }
-      item.column = column;
-      for (int q = item.top_qubit; q <= item.bottom_qubit; ++q) {
-        next_free[static_cast<std::size_t>(q)] = column + 1;
+      for (int q = frame.top_qubit; q <= frame.bottom_qubit; ++q) {
+        next_free[static_cast<std::size_t>(q)] = start;
       }
-      switch (operation.kind()) {
-        case quantum::OperationKind::kGate: {
-          const auto& gate = static_cast<const quantum::Gate&>(operation);
-          item.label = QString::fromStdString(
-              gate.number_of_controls() > 0 ? gate.TargetLabel() : gate.Label());
-          break;
-        }
-        case quantum::OperationKind::kMeasurement:
-          item.label = Readable(operation.Label());
-          break;
-        case quantum::OperationKind::kExpectationValue:
-          item.label = Readable(operation.Label());
-          break;
+      int last_column = start;
+      const int parts = static_cast<int>(origin->parts.size());
+      for (int part = 0; part < parts; ++part) {
+        Item part_item = item;
+        part_item.part = part;
+        part_item.last_part = part + 1 == parts;
+        if (!place(origin->parts[static_cast<std::size_t>(part)], &part_item)) continue;
+        last_column = std::max(last_column, part_item.column);
+        add_item(part_item);
       }
-      widen(column, metrics.horizontalAdvance(item.label) + 16.0);
+      widen(last_column, kMinimumColumnWidth);
+      for (int q = frame.top_qubit; q <= frame.bottom_qubit; ++q) {
+        next_free[static_cast<std::size_t>(q)] = last_column + 1;
+      }
+      frame.first_column = start;
+      frame.last_column = last_column;
+      // The frame is at least as wide as its name.
+      double span = -kColumnGap;
+      for (int c = start; c <= last_column; ++c) {
+        span += column_widths_[static_cast<std::size_t>(c)] + kColumnGap;
+      }
+      const double needed = QFontMetricsF(DiagramFont()).horizontalAdvance(frame.label) + 12.0;
+      if (span < needed) {
+        widen(last_column, column_widths_[static_cast<std::size_t>(last_column)] + needed - span);
+      }
+      frames_.push_back(frame);
+      pause_barrier(index, last_column);
+      continue;
     }
-    for (int operation = item.first_operation; operation <= item.last_operation;
-         ++operation) {
-      item_of_operation_[static_cast<std::size_t>(operation)] =
-          static_cast<int>(items_.size());
-    }
-    items_.push_back(item);
-    if (operations[static_cast<std::size_t>(item.last_operation)]->pause_after()) {
-      barrier();
-      for (int& column : next_free) column = std::max(column, item.column + 1);
-    }
+
+    if (!place(operation, &item)) continue;
+    add_item(item);
+    pause_barrier(index, item.column);
   }
+  if (open_loop) close_loop();
+  if (!frames_.empty()) wire_spacing_ = kFramedWireSpacing;
 
   label_width_ = 40.0;
   const auto& labels = built_->simulator->initial_state_labels();
@@ -206,6 +438,90 @@ void CircuitView::Layout() {
                                 : QString();
     label_width_ = std::max(label_width_, metrics.horizontalAdvance(name + "  " + initial) + 16.0);
   }
+  LayoutPauseLabels();
+}
+
+void CircuitView::LayoutPauseLabels() {
+  pause_labels_.clear();
+  const QFontMetricsF metrics(DiagramFont());
+  const auto& operations = built_->simulator->operations();
+  std::vector<double> row_ends;  // Right end of the last label in each row.
+  auto pause_text = [&](int operation) {
+    const int pause_index = pause_number_[static_cast<std::size_t>(operation)];
+    return QStringLiteral("⏸ ") +
+           (pause_index >= 0 && pause_index < static_cast<int>(built_->pause_labels.size())
+                ? QString::fromStdString(built_->pause_labels[static_cast<std::size_t>(pause_index)])
+                : QStringLiteral("pause"));
+  };
+  // A pause straight after a folded loop belongs to its hidden last pass:
+  // it is drawn at the loop's right edge.
+  for (const Frame& frame : frames_) {
+    if (frame.passes == 0 || frame.last_operation < 0) continue;
+    const auto& last = operations[static_cast<std::size_t>(frame.last_operation)];
+    const auto& first_pass_last = operations[static_cast<std::size_t>(frame.first_pass_last_operation)];
+    if (!last->pause_after() || first_pass_last->pause_after()) continue;
+    PauseLabel label;
+    label.x = FrameRect(frame).right() + kColumnGap / 2;
+    label.text = pause_text(frame.last_operation);
+    pause_labels_.push_back(label);
+  }
+  for (const Item& item : items_) {
+    if (!item.last_part) continue;
+    for (int operation = item.first_operation; operation <= item.last_operation; ++operation) {
+      if (!operations[static_cast<std::size_t>(operation)]->pause_after()) continue;
+      // An anneal's own pauses are ticks inside its block; only a pause
+      // after the whole anneal gets a line.
+      if (item.anneal && operation != item.last_operation) continue;
+      PauseLabel label;
+      label.x = ItemRect(item).right() + kColumnGap / 2;
+      label.text = pause_text(operation);
+      // A pause inside a folded loop stops once per pass.
+      const int passes = folded_passes_[static_cast<std::size_t>(operation)];
+      if (passes > 1) label.text += QStringLiteral(" ×%1").arg(passes);
+      pause_labels_.push_back(label);
+    }
+  }
+  // Left to right, each in the first row where it does not run into the
+  // label before it.
+  std::stable_sort(pause_labels_.begin(), pause_labels_.end(),
+                   [](const PauseLabel& a, const PauseLabel& b) { return a.x < b.x; });
+  for (PauseLabel& label : pause_labels_) {
+    label.row = 0;
+    while (label.row < static_cast<int>(row_ends.size()) &&
+           row_ends[static_cast<std::size_t>(label.row)] + 8.0 > label.x) {
+      ++label.row;
+    }
+    if (label.row == static_cast<int>(row_ends.size())) row_ends.push_back(0.0);
+    row_ends[static_cast<std::size_t>(label.row)] = label.x + 3.0 + metrics.horizontalAdvance(label.text);
+  }
+  const int rows = std::max<int>(1, static_cast<int>(row_ends.size()));
+  top_margin_ = kTopMargin + kPauseLabelRow * (rows - 1);
+  // Room for the arrow over a loop frame on the first wire.
+  for (const Frame& frame : frames_) {
+    if (frame.passes > 0 && frame.top_qubit == 0) {
+      top_margin_ += kLoopArrowHeight;
+      break;
+    }
+  }
+}
+
+double CircuitView::ContentBottom() const {
+  double bottom = WireY(std::max(0, number_of_qubits_ - 1)) + kBoxHeight / 2;
+  for (const Frame& frame : frames_) bottom = std::max(bottom, FrameRect(frame).bottom());
+  return bottom;
+}
+
+QRectF CircuitView::FrameRect(const Frame& frame) const {
+  const double inset = frame.passes > 0 ? 0.0 : 2.0;
+  const double left = ColumnLeft(frame.first_column) - kColumnGap / 2 + inset;
+  const double right = ColumnLeft(frame.last_column) +
+                       column_widths_[static_cast<std::size_t>(frame.last_column)] +
+                       kColumnGap / 2 - inset;
+  // Custom gates have their name in a band at the top; loops have theirs
+  // in a band at the bottom, so nested frames do not collide.
+  const double top = WireY(frame.top_qubit) - kBoxHeight / 2 - (frame.passes > 0 ? 19.0 : 15.0);
+  const double bottom = WireY(frame.bottom_qubit) + kBoxHeight / 2 + (frame.passes > 0 ? 24.0 : 6.0);
+  return QRectF(left, top, right - left, bottom - top);
 }
 
 double CircuitView::ColumnLeft(int column) const {
@@ -221,11 +537,11 @@ double CircuitView::ColumnLeft(int column) const {
 }
 
 double CircuitView::WireY(int qubit) const {
-  return kTopMargin + kWireSpacing * (qubit + 0.5);
+  return top_margin_ + wire_spacing_ * (qubit + 0.5);
 }
 
 int CircuitView::QubitAt(double y) const {
-  const int qubit = static_cast<int>(std::floor((y - kTopMargin) / kWireSpacing));
+  const int qubit = static_cast<int>(std::floor((y - top_margin_) / wire_spacing_));
   return (qubit >= 0 && qubit < number_of_qubits_) ? qubit : -1;
 }
 
@@ -247,9 +563,14 @@ QRectF CircuitView::ItemRect(const Item& item) const {
 }
 
 QSize CircuitView::DiagramSize() const {
-  const double width =
-      ColumnLeft(static_cast<int>(column_widths_.size())) + 40.0;
-  const double height = kTopMargin + kWireSpacing * std::max(1, number_of_qubits_) + 16.0;
+  double width = ColumnLeft(static_cast<int>(column_widths_.size())) + 40.0;
+  // Room for the last pause label, which may reach past the last column.
+  const QFontMetricsF metrics(DiagramFont());
+  for (const PauseLabel& label : pause_labels_) {
+    width = std::max(width, label.x + 3.0 + metrics.horizontalAdvance(label.text) + 8.0);
+  }
+  const double height = std::max(top_margin_ + wire_spacing_ * std::max(1, number_of_qubits_) + 22.0,
+                                 ContentBottom() + kMarkerLabelGap + 8.0);
   return QSize(static_cast<int>(std::ceil(width)), static_cast<int>(std::ceil(height)));
 }
 
@@ -259,6 +580,81 @@ void CircuitView::UpdateSize() {
                  static_cast<int>(size.height() * zoom_));
 }
 
+double CircuitView::AnnealProgress(const Item& item) const {
+  // Every Trotter step has the same gates, so s grows in step with the
+  // number of operations applied.
+  const int applied = execution_marker_ - item.first_operation;
+  const int total = item.last_operation - item.first_operation + 1;
+  if (execution_marker_ < 0 || applied <= 0 || applied >= total) return -1.0;
+  return static_cast<double>(applied) / total;
+}
+
+void CircuitView::PaintAnneal(QPainter& painter, const Item& item, const QRectF& box, bool selected,
+                              bool linked) const {
+  const auto& operations = built_->simulator->operations();
+  painter.setPen(QPen(QColor(150, 90, 20), 1.4));
+  painter.setBrush(selected ? kSelectedFill : linked ? kLinkedFill : QColor(255, 247, 236));
+  painter.drawRoundedRect(box, 6, 6);
+  painter.setBrush(Qt::NoBrush);
+
+  QFont small = DiagramFont();
+  small.setPixelSize(11);
+  painter.setFont(small);
+  QString heading = QStringLiteral("anneal");
+  if (built_->schedule) {
+    heading += QStringLiteral("   T = %1 · %2 steps")
+                   .arg(built_->schedule->total_time)
+                   .arg(built_->schedule->number_of_steps);
+  }
+  painter.setPen(QColor(110, 60, 10));
+  painter.drawText(QRectF(box.left() + 8, box.top() + 3, box.width() - 16, 14),
+                   Qt::AlignLeft | Qt::AlignVCenter, heading);
+
+  // The schedule, as a small plot across the block: s from 0 to 1.
+  const QRectF plot(box.left() + 10, box.top() + 21, box.width() - 20, box.height() - 29);
+  const double progress = AnnealProgress(item);
+  if (progress > 0.0) {
+    QRectF done = plot;
+    done.setWidth(plot.width() * progress);
+    painter.fillRect(done, QColor(0, 150, 60, 28));
+  }
+  if (built_->schedule && plot.height() >= 14) {
+    const quantum::AnnealingSchedule& schedule = *built_->schedule;
+    constexpr int kSamples = 64;
+    double largest = 1.0;
+    for (int k = 0; k <= kSamples; ++k) {
+      const double s = static_cast<double>(k) / kSamples;
+      largest = std::max({largest, schedule.driver_strength(s), schedule.problem_strength(s)});
+    }
+    painter.setPen(QPen(QColor(200, 185, 165), 1.0));
+    painter.drawLine(plot.bottomLeft(), plot.bottomRight());
+    for (int curve = 0; curve < 2; ++curve) {
+      QPolygonF line;
+      for (int k = 0; k <= kSamples; ++k) {
+        const double s = static_cast<double>(k) / kSamples;
+        const double value = curve == 0 ? schedule.driver_strength(s) : schedule.problem_strength(s);
+        line << QPointF(plot.left() + s * plot.width(), plot.bottom() - value / largest * plot.height());
+      }
+      painter.setPen(QPen(PaletteColor(curve), 1.8));
+      painter.drawPolyline(line);
+    }
+    painter.setPen(PaletteColor(0));
+    painter.drawText(QPointF(plot.left() + 12, plot.top() + 10), QStringLiteral("A(s)"));
+    painter.setPen(PaletteColor(1));
+    painter.drawText(QRectF(plot.right() - 52, plot.top(), 40, 12), Qt::AlignRight | Qt::AlignVCenter,
+                     QStringLiteral("B(s)"));
+  }
+  // Where stepping stops: ticks along the bottom.
+  const double total = item.last_operation - item.first_operation + 1;
+  painter.setPen(QPen(QColor(170, 120, 60), 1.2));
+  for (int operation = item.first_operation; operation < item.last_operation; ++operation) {
+    if (!operations[static_cast<std::size_t>(operation)]->pause_after()) continue;
+    const double x = plot.left() + plot.width() * (operation + 1 - item.first_operation) / total;
+    painter.drawLine(QPointF(x, plot.bottom() - 4), QPointF(x, plot.bottom() + 3));
+  }
+  painter.setFont(DiagramFont());
+}
+
 void CircuitView::PaintItem(QPainter& painter, const Item& item, bool selected,
                             bool linked) const {
   const QRectF box = ItemRect(item);
@@ -266,16 +662,11 @@ void CircuitView::PaintItem(QPainter& painter, const Item& item, bool selected,
   const double center_x = box.center().x();
 
   if (item.anneal) {
-    painter.setPen(QPen(QColor(150, 90, 20), 1.4));
-    painter.setBrush(selected ? kSelectedFill : linked ? kLinkedFill : QColor(255, 244, 228));
-    painter.drawRoundedRect(box, 8, 8);
-    painter.setPen(QColor(110, 60, 10));
-    painter.drawText(box, Qt::AlignCenter, item.label);
+    PaintAnneal(painter, item, box, selected, linked);
     return;
   }
 
-  const quantum::Operation& operation =
-      *built_->simulator->operations()[static_cast<std::size_t>(item.first_operation)];
+  const quantum::Operation& operation = ItemOperation(item);
   const auto& qubits = operation.qubits();
 
   if (operation.kind() == quantum::OperationKind::kGate) {
@@ -403,8 +794,61 @@ void CircuitView::RenderDiagram(QPainter& painter) const {
                      QPointF(left, WireY(drop_qubit_) + kBoxHeight / 2));
   }
 
-  const auto& operations = built_->simulator->operations();
-  int pause_index = 0;
+  // Frames behind their contents: folded loops first, then the custom
+  // gates they may contain.
+  QFont small = DiagramFont();
+  small.setPixelSize(11);
+  small.setItalic(true);
+  for (const bool loops : {true, false}) {
+    for (const Frame& frame : frames_) {
+      if ((frame.passes > 0) != loops) continue;
+      const QRectF rectangle = FrameRect(frame);
+      painter.setFont(small);
+      if (loops) {
+        painter.setPen(QPen(kLoopColor, 1.2));
+        painter.setBrush(QColor(245, 238, 252, 110));
+        painter.drawRoundedRect(rectangle, 3, 3);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawText(QRectF(rectangle.left() + 8, rectangle.bottom() - 16, rectangle.width() - 12, 14),
+                         Qt::AlignLeft | Qt::AlignVCenter, frame.label);
+        // The arrow back to the start, with square corners: up from the
+        // end of the pass, back along the top, down into its beginning.
+        const double inset = std::min(12.0, rectangle.width() / 4);
+        const double rise = kLoopArrowHeight - 3.0;
+        const QPointF from(rectangle.right() - inset, rectangle.top());
+        const QPointF to(rectangle.left() + inset, rectangle.top());
+        QPainterPath arrow(from);
+        arrow.lineTo(from.x(), from.y() - rise);
+        arrow.lineTo(to.x(), to.y() - rise);
+        arrow.lineTo(to.x(), to.y() - 5.0);  // The head covers the last bit.
+        QPen arrow_pen(kLoopColor, 1.6);
+        arrow_pen.setJoinStyle(Qt::MiterJoin);
+        arrow_pen.setCapStyle(Qt::FlatCap);
+        painter.setPen(arrow_pen);
+        painter.drawPath(arrow);
+        QPolygonF head;
+        head << to << to + QPointF(-4.0, -6.0) << to + QPointF(4.0, -6.0);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(kLoopColor);
+        painter.drawPolygon(head);
+        painter.setBrush(Qt::NoBrush);
+      } else {
+        const bool selected = frame.operation == selected_operation_;
+        const bool linked = linked_operations_.count(frame.operation) > 0;
+        painter.setPen(QPen(kGateBorder, 1.0, Qt::DashLine));
+        painter.setBrush(selected ? QColor(255, 214, 120, 70)
+                         : linked ? QColor(255, 240, 190, 90)
+                                  : QColor(232, 240, 254, 90));
+        painter.drawRoundedRect(rectangle, 6, 6);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(kGateBorder);
+        painter.drawText(QRectF(rectangle.left() + 6, rectangle.top() + 1, rectangle.width() - 8, 13),
+                         Qt::AlignLeft | Qt::AlignVCenter, frame.label);
+      }
+      painter.setFont(DiagramFont());
+    }
+  }
+
   for (std::size_t i = 0; i < items_.size(); ++i) {
     const Item& item = items_[i];
     bool selected = false;
@@ -414,51 +858,78 @@ void CircuitView::RenderDiagram(QPainter& painter) const {
       linked = linked || linked_operations_.count(operation) > 0;
     }
     PaintItem(painter, item, selected, linked);
-    for (int operation = item.first_operation; operation <= item.last_operation; ++operation) {
-      if (!operations[static_cast<std::size_t>(operation)]->pause_after()) continue;
-      const double x = ItemRect(item).right() + kColumnGap / 2;
-      painter.setPen(QPen(QColor(200, 40, 40), 1.4, Qt::DashLine));
-      painter.drawLine(QPointF(x, kTopMargin - 6), QPointF(x, WireY(number_of_qubits_ - 1) + 18));
-      painter.setPen(QColor(170, 30, 30));
-      const QString label =
-          pause_index < static_cast<int>(built_->pause_labels.size())
-              ? QString::fromStdString(built_->pause_labels[static_cast<std::size_t>(pause_index)])
-              : QStringLiteral("pause");
-      painter.drawText(QPointF(x + 3, kTopMargin - 10), QStringLiteral("⏸ ") + label);
-      ++pause_index;
-    }
+  }
+
+  // Pauses, each label in its own row when it would overlap the last.
+  for (const PauseLabel& label : pause_labels_) {
+    const double baseline = kPauseLabelBaseline + kPauseLabelRow * label.row;
+    painter.setPen(QPen(QColor(200, 40, 40), 1.4, Qt::DashLine));
+    painter.drawLine(QPointF(label.x, baseline + 4), QPointF(label.x, WireY(number_of_qubits_ - 1) + 18));
+    painter.setPen(QColor(170, 30, 30));
+    painter.drawText(QPointF(label.x + 3, baseline), label.text);
   }
 
   // How far a stepped run has got.
   if (execution_marker_ >= 0) {
     double x = label_width_ + 6;
+    QString marker_text = QStringLiteral("state shown here");
     const int last_run = execution_marker_ - 1;
     if (last_run >= static_cast<int>(item_of_operation_.size())) {
       x = right - 4;
     } else if (last_run >= 0 && item_of_operation_[static_cast<std::size_t>(last_run)] >= 0) {
-      x = ItemRect(items_[static_cast<std::size_t>(
-                       item_of_operation_[static_cast<std::size_t>(last_run)])])
-              .right() +
-          3;
+      const Item& item = items_[static_cast<std::size_t>(item_of_operation_[static_cast<std::size_t>(last_run)])];
+      const QRectF box = ItemRect(item);
+      x = box.right() + 3;
+      // Part way through an anneal: inside its block, at the current s.
+      const double progress = item.anneal ? AnnealProgress(item) : -1.0;
+      if (progress > 0.0) {
+        const double plot_left = box.left() + 10;
+        x = plot_left + (box.width() - 20) * progress;
+        // The stop's own name is exact ("s = 0.5"); the drawing's
+        // position counts gates, which is close but not exact.
+        marker_text = execution_label_.isEmpty()
+                          ? QStringLiteral("s ≈ %1").arg(progress, 0, 'f', 2)
+                          : execution_label_;
+      }
     }
+    // The line runs past everything drawn, frames included, and its label
+    // sits below all of it, where nothing else is.
+    const double bottom = ContentBottom();
     painter.setPen(QPen(QColor(0, 150, 60), 3.0));
-    painter.drawLine(QPointF(x, kTopMargin - 4), QPointF(x, WireY(number_of_qubits_ - 1) + 20));
+    painter.drawLine(QPointF(x, top_margin_ - 4), QPointF(x, bottom + 6));
     painter.setPen(QColor(0, 120, 50));
-    painter.drawText(QPointF(x + 4, WireY(number_of_qubits_ - 1) + 32),
+    painter.drawText(QPointF(x + 4, bottom + kMarkerLabelGap),
                      execution_marker_ >= static_cast<int>(item_of_operation_.size())
                          ? QStringLiteral("finished")
-                         : QStringLiteral("state shown here"));
+                         : marker_text);
   }
 }
 
 void CircuitView::paintEvent(QPaintEvent* /*event*/) {
   QPainter painter(this);
-  painter.scale(zoom_, zoom_);
+  const double scale = Scale();
+  painter.save();
+  painter.scale(scale, scale);
+  if (!stale_reason_.isEmpty()) painter.setOpacity(0.4);
   RenderDiagram(painter);
+  painter.restore();
+  if (!stale_reason_.isEmpty()) {
+    // Not part of the diagram (exports never show it): a note over it.
+    QFont font = DiagramFont();
+    font.setPixelSize(12);
+    painter.setFont(font);
+    const QString text = QStringLiteral("The file has errors; this is the last version without them.  %1")
+                             .arg(stale_reason_);
+    const QRectF banner(0, 0, width(), 24);
+    painter.fillRect(banner, QColor(255, 243, 205));
+    painter.setPen(QColor(120, 80, 0));
+    painter.drawText(banner.adjusted(8, 0, -8, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                     QFontMetrics(font).elidedText(text, Qt::ElideRight, width() - 16));
+  }
 }
 
 void CircuitView::mousePressEvent(QMouseEvent* event) {
-  const QPointF point = event->position() / zoom_;
+  const QPointF point = event->position() / Scale();
   int found = -1;
   for (const Item& item : items_) {
     if (ItemRect(item).adjusted(-3, -3, 3, 3).contains(point)) {
@@ -502,7 +973,7 @@ void CircuitView::dragEnterEvent(QDragEnterEvent* event) {
 }
 
 void CircuitView::dragMoveEvent(QDragMoveEvent* event) {
-  const QPointF point = event->position() / zoom_;
+  const QPointF point = event->position() / Scale();
   drop_qubit_ = QubitAt(point.y());
   drop_column_ = drop_qubit_ >= 0 ? ColumnAt(point.x()) : -1;
   update();
@@ -520,7 +991,7 @@ void CircuitView::dragLeaveEvent(QDragLeaveEvent* /*event*/) {
 }
 
 void CircuitView::dropEvent(QDropEvent* event) {
-  const QPointF point = event->position() / zoom_;
+  const QPointF point = event->position() / Scale();
   const int qubit = QubitAt(point.y());
   const int column = ColumnAt(point.x());
   drop_qubit_ = -1;
@@ -559,7 +1030,18 @@ GatePalette::GatePalette(QWidget* parent) : QListWidget(parent) {
   setViewMode(QListView::IconMode);
   setMovement(QListView::Static);
   setResizeMode(QListView::Adjust);
-  setGridSize(QSize(54, 34));
+  setGridSize(QSize(kPaletteCellWidth, kPaletteCellHeight));
+  setWrapping(true);
+  setFrameShape(QFrame::NoFrame);
+  setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  // Each gate drawn like a box of the diagram.
+  setStyleSheet(QStringLiteral(
+      "QListWidget { background: transparent; }"
+      "QListWidget::item { border: 1px solid #345caa; border-radius: 4px; background: #e8f0fe;"
+      " color: black; padding: 0px; }"
+      "QListWidget::item:hover { background: #fff0be; }"
+      "QListWidget::item:selected { background: #ffd678; color: black; }"));
   setDragEnabled(true);
   setDragDropMode(QAbstractItemView::DragOnly);
   setSelectionMode(QAbstractItemView::SingleSelection);
@@ -591,8 +1073,23 @@ GatePalette::GatePalette(QWidget* parent) : QListWidget(parent) {
     item->setToolTip(QString::fromUtf8(description));
     item->setTextAlignment(Qt::AlignCenter);
     item->setData(Qt::UserRole, QString::fromUtf8(name));
+    item->setSizeHint(QSize(kPaletteCellWidth - 6, kPaletteCellHeight - 6));
   }
-  setMaximumHeight(90);
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  UpdateHeight();
+}
+
+void GatePalette::UpdateHeight() {
+  // Exactly as many rows as the gates need at this width: no empty band,
+  // no scroll bar.
+  const int columns = std::max(1, viewport()->width() / kPaletteCellWidth);
+  const int rows = (count() + columns - 1) / columns;
+  setFixedHeight(rows * kPaletteCellHeight + 2 * frameWidth() + 2);
+}
+
+void GatePalette::resizeEvent(QResizeEvent* event) {
+  QListWidget::resizeEvent(event);
+  UpdateHeight();
 }
 
 QStringList GatePalette::mimeTypes() const { return {QString::fromUtf8(kGateMimeType)}; }

@@ -11,6 +11,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTabWidget>
@@ -20,8 +21,10 @@
 
 #include "app/analysis.h"
 #include "gui/inspector.h"
+#include "gui/math_text.h"
 #include "gui/plot_widget.h"
 #include "gui/state_view.h"
+#include "gui/table_sorting.h"
 
 namespace neqsim::gui {
 
@@ -32,17 +35,13 @@ constexpr int kLargestSpectrum = 16;
 constexpr int kSpectrumPoints = 41;
 constexpr int kControlPoints = 5;
 
-QTableWidgetItem* Cell(const QString& text) {
-  auto* item = new QTableWidgetItem(text);
-  item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-  return item;
-}
+QTableWidgetItem* Cell(const QString& text) { return new SortableItem(text); }
 
 }  // namespace
 
 // ------------------------------------------------------------ ProblemGraph
 
-ProblemGraph::ProblemGraph(QWidget* parent) : QWidget(parent) { setMinimumSize(220, 220); }
+ProblemGraph::ProblemGraph(QWidget* parent) : QWidget(parent) { setMinimumSize(160, 160); }
 
 void ProblemGraph::SetProblem(std::optional<quantum::IsingProblem> problem) {
   problem_ = std::move(problem);
@@ -128,10 +127,13 @@ void ProblemGraph::paintEvent(QPaintEvent* /*event*/) {
 // ---------------------------------------------------------- ScheduleEditor
 
 ScheduleEditor::ScheduleEditor(QWidget* parent) : QWidget(parent) {
-  setMinimumSize(300, 220);
+  setMinimumSize(220, 180);
   setMouseTracking(true);
-  setToolTip(QStringLiteral("Drag a point to change the schedule; double-click to add a point, "
-                            "double-click a point to remove it. Changes are written to the file."));
+  setToolTip(QStringLiteral(
+      "Blue A(s): the driver, a transverse field that holds every qubit in superposition; it "
+      "starts strong. Orange B(s): the problem H_P, which takes over by the end so the qubits "
+      "settle into the answer.\n\nDrag a point to change the schedule; double-click to add a "
+      "point, double-click a point to remove it. Changes are written to the file."));
 }
 
 void ScheduleEditor::SetSchedule(const std::optional<quantum::AnnealingSchedule>& schedule) {
@@ -215,11 +217,12 @@ void ScheduleEditor::paintEvent(QPaintEvent* /*event*/) {
                    QStringLiteral("s = t / T"));
   if (!schedule_) {
     painter.setPen(QColor(150, 150, 150));
-    painter.drawText(frame, Qt::AlignCenter, QStringLiteral("No anneal in this experiment"));
+    painter.drawText(frame, Qt::AlignCenter, QStringLiteral("No anneal in this program"));
     return;
   }
   const QColor colors[2] = {PaletteColor(0), PaletteColor(1)};
   const char* const kNames[2] = {"A(s): driver", "B(s): problem"};
+  double legend_x = frame.left() + 8;
   for (int curve = 0; curve < 2; ++curve) {
     // The curve as it will run: from the file, or from the points being dragged.
     QPolygonF line;
@@ -255,8 +258,14 @@ void ScheduleEditor::paintEvent(QPaintEvent* /*event*/) {
       painter.drawEllipse(ToScreen(point.x(), point.y()), 4.5, 4.5);
     }
     painter.setBrush(Qt::NoBrush);
-    painter.drawText(QPointF(frame.left() + 8 + curve * 130, frame.top() - 8),
-                     QString::fromUtf8(kNames[curve]));
+    // Legend above the frame, each name in its curve's colour; wrapped
+    // onto a second line when the two do not fit side by side.
+    const QString name = QString::fromUtf8(kNames[curve]);
+    const double name_width = painter.fontMetrics().horizontalAdvance(name);
+    QPointF at(legend_x, frame.top() - 8);
+    if (curve == 1 && legend_x + name_width > frame.right()) at = QPointF(frame.left() + 8, frame.top() + 14);
+    painter.drawText(at, name);
+    legend_x += name_width + 18;
   }
 }
 
@@ -327,16 +336,31 @@ AnnealingView::AnnealingView(QWidget* parent)
   layout->setContentsMargins(4, 4, 4, 4);
   summary_ = new QLabel(this);
   summary_->setWordWrap(true);
-  layout->addWidget(summary_);
+  // A long Hamiltonian scrolls sideways within its line rather than
+  // making the whole window wider.
+  auto* summary_scroll = new QScrollArea(this);
+  summary_scroll->setWidget(summary_);
+  summary_scroll->setWidgetResizable(true);
+  summary_scroll->setFrameShape(QFrame::NoFrame);
+  summary_scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  summary_scroll->setSizeAdjustPolicy(QAbstractScrollArea::AdjustToContents);
+  summary_scroll->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+  summary_scroll->setMinimumWidth(100);
+  layout->addWidget(summary_scroll);
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
   layout->addWidget(splitter, 1);
 
   auto* left = new QSplitter(Qt::Vertical, splitter);
   problem_table_ = new QTableWidget(0, 3, left);
+  problem_table_->setObjectName(QStringLiteral("problem_terms"));
   problem_table_->setHorizontalHeaderLabels(
       {QStringLiteral("Term"), QStringLiteral("Spins"), QStringLiteral("Coefficient")});
-  problem_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  MakeSortable(problem_table_);
+  // Columns as wide as their contents and headings (with the sort arrow),
+  // the last taking the rest: headings are never cut off.
+  problem_table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  problem_table_->horizontalHeader()->setStretchLastSection(true);
   problem_table_->verticalHeader()->setVisible(false);
   problem_table_->setToolTip(QStringLiteral("Terms of H_P = Σ J_ij Z_i Z_j + Σ h_i Z_i + c. "
                                             "Edit them in the file's problem block."));
@@ -361,10 +385,14 @@ AnnealingView::AnnealingView(QWidget* parent)
   spectrum_button_ = new QPushButton(QStringLiteral("Compute spectrum and gap"), spectrum_page);
   connect(spectrum_button_, &QPushButton::clicked, this, &AnnealingView::ComputeSpectrum);
   spectrum_bar->addWidget(spectrum_button_);
+  spectrum_bar->addStretch(1);
+  spectrum_layout->addLayout(spectrum_bar);
+  // Under the button, the full width: a long note beside it was squeezed
+  // into a tall, narrow column.
   spectrum_note_ = new QLabel(spectrum_page);
   spectrum_note_->setWordWrap(true);
-  spectrum_bar->addWidget(spectrum_note_, 1);
-  spectrum_layout->addLayout(spectrum_bar);
+  spectrum_note_->setStyleSheet(QStringLiteral("color: #333;"));
+  spectrum_layout->addWidget(spectrum_note_);
   spectrum_plot_ = new PlotWidget(spectrum_page);
   spectrum_layout->addWidget(spectrum_plot_, 1);
   tabs->addTab(spectrum_page, QStringLiteral("Spectrum"));
@@ -404,12 +432,14 @@ void AnnealingView::SetExperiment(std::shared_ptr<const BuiltExperiment> built) 
   built_ = std::move(built);
   const bool has_problem = built_ && built_->problem;
   if (!has_problem) {
+    summary_->setWordWrap(true);
     summary_->setText(QStringLiteral(
-        "This experiment has no problem to anneal. Add one, e.g.\n"
+        "This program has no problem to anneal. Add one, e.g.\n"
         "  problem maxcut { edge 0, 1; edge 1, 2; edge 2, 0 }\n  anneal { time = 10 }"));
   } else {
     const quantum::IsingProblem& problem = *built_->problem;
-    summary_->setText(QStringLiteral("H_P = %1").arg(Inspector::HamiltonianText(problem, 16)));
+    SetMathLabel(summary_, Inspector::HamiltonianLatex(problem, 8), 11.0);
+    summary_->setToolTip(QStringLiteral("H_P = %1").arg(Inspector::HamiltonianText(problem, 64)));
   }
   FillProblemTable();
   graph_->SetProblem(has_problem ? built_->problem : std::nullopt);
@@ -452,6 +482,7 @@ void AnnealingView::FillProblemTable() {
     if (field != 0.0) add(QStringLiteral("h Z%1").arg(Subscript(spin)), QString::number(spin), field);
   }
   if (problem.offset() != 0.0) add(QStringLiteral("offset"), QString(), problem.offset());
+  Resort(problem_table_);
 }
 
 void AnnealingView::SetAssignment(std::optional<std::size_t> assignment) {
@@ -490,6 +521,8 @@ void AnnealingView::ShowSpectrum() {
   PlotData plot_data;
   plot_data.title = QStringLiteral("Lowest levels of H(s) = A(s) H_D + B(s) H_P");
   plot_data.x_label = QStringLiteral("s");
+  plot_data.x_minimum = 0.0;
+  plot_data.x_maximum = 1.0;
   plot_data.y_label = QStringLiteral("energy");
   const char* const kNames[] = {"E₀ (ground)", "E₁"};
   for (std::size_t k = 0; k < spectrum.levels.size(); ++k) {
@@ -564,16 +597,20 @@ void AnnealingView::UpdateWatchPlots() {
   PlotData probabilities;
   probabilities.title = QStringLiteral("During the anneal");
   probabilities.x_label = QStringLiteral("s");
+  probabilities.x_minimum = 0.0;
+  probabilities.x_maximum = 1.0;
   probabilities.y_label = QStringLiteral("probability");
   probabilities.y_minimum = 0.0;
   probabilities.y_maximum = 1.0;
   PlotSeries ground;
-  ground.name = QStringLiteral("P(optimal assignment)");
+  ground.name = QStringLiteral("P(optimal)");
   PlotSeries overlap;
-  overlap.name = QStringLiteral("|⟨g(s)|ψ⟩|², overlap with ground state of H(s)");
+  overlap.name = QStringLiteral("overlap with ground state of H(s)");
   overlap.dashed = true;
   PlotData energies;
   energies.x_label = QStringLiteral("s");
+  energies.x_minimum = 0.0;
+  energies.x_maximum = 1.0;
   energies.y_label = QStringLiteral("energy");
   PlotSeries expected;
   expected.name = QStringLiteral("⟨H_P⟩");

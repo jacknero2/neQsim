@@ -10,6 +10,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QIcon>
 #include <QTimer>
@@ -51,18 +52,19 @@ int main(int argc, char* argv[]) {
   parser.setApplicationDescription(QStringLiteral("Quantum circuit and annealing simulator"));
   parser.addHelpOption();
   parser.addVersionOption();
-  parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("Experiment to open (.nqs or .qasm)"));
+  parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("Program to open (.nqs or .qasm)"));
   const QCommandLineOption screenshot(QStringLiteral("screenshot"),
                                       QStringLiteral("Save the window as an image and quit."),
                                       QStringLiteral("image"));
-  const QCommandLineOption run(QStringLiteral("run"), QStringLiteral("Run the experiment after opening it."));
+  const QCommandLineOption run(QStringLiteral("run"), QStringLiteral("Run the program after opening it."));
   const QCommandLineOption tab(QStringLiteral("tab"), QStringLiteral("Show this tab."),
                                QStringLiteral("name"));
   const QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Window size, e.g. 1400x860."),
                                 QStringLiteral("size"));
   const QCommandLineOption action(
       QStringLiteral("action"),
-      QStringLiteral("Do this after opening (repeatable): step, spectrum, watch, select:<n>."),
+      QStringLiteral("Do this after opening (repeatable): step, spectrum, watch, select:<n>, "
+                     "expand, fold, start-page, qubo, tour, tour-next, reference:<page or words>."),
       QStringLiteral("action"));
   const QCommandLineOption delay(QStringLiteral("delay"),
                                  QStringLiteral("Milliseconds to wait before the screenshot."),
@@ -97,12 +99,24 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(screenshot)) {
       // Let layouts (and actions) settle before grabbing.
       QTimer::singleShot(500 * static_cast<int>(actions.size()) + parser.value(delay).toInt(), &window, [&] {
-        window.grab().save(parser.value(screenshot));
+        const QString path = parser.value(screenshot);
+        window.grab().save(path);
+        // Other open windows (the reference manual) next to it, as
+        // <name>-2.png, <name>-3.png, ...
+        int number = 2;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+          if (widget == &window || !widget->isVisible() || !widget->isWindow()) continue;
+          const QFileInfo info(path);
+          widget->grab().save(info.path() + "/" + info.completeBaseName() +
+                              QStringLiteral("-%1.").arg(number++) + info.suffix());
+        }
         window.CloseWithoutSaving();
         QApplication::quit();
       });
     }
   };
+  // First launch: the guided tour, except when scripted.
+  if (!parser.isSet(screenshot) && parser.values(action).isEmpty()) window.ShowAtStartup();
   if (parser.isSet(run)) {
     window.RunWhenReady(finish);
   } else {

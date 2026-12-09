@@ -13,7 +13,9 @@
 #include <QVBoxLayout>
 
 #include "gui/inspector.h"
+#include "gui/math_text.h"
 #include "gui/plot_widget.h"
+#include "gui/table_sorting.h"
 #include "simulator_backend/common.h"
 
 namespace neqsim::gui {
@@ -32,8 +34,7 @@ double BinaryEntropy(double p) {
 }
 
 QTableWidgetItem* Cell(const QString& text, bool right_aligned = true) {
-  auto* item = new QTableWidgetItem(text);
-  item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+  auto* item = new SortableItem(text);
   if (right_aligned) item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
   return item;
 }
@@ -45,9 +46,11 @@ BlochSpheres::BlochSpheres(QWidget* parent) : QWidget(parent) {
 }
 
 void BlochSpheres::SetVectors(std::vector<BlochVector> vectors,
-                              std::vector<QString> names) {
+                              std::vector<QString> names,
+                              std::vector<std::vector<BlochVector>> trails) {
   vectors_ = std::move(vectors);
   names_ = std::move(names);
+  trails_ = std::move(trails);
   UpdateHeight();
   update();
 }
@@ -115,6 +118,27 @@ void BlochSpheres::paintEvent(QPaintEvent* /*event*/) {
     }
     painter.drawText(to_screen(0, 0, -1.15) + QPointF(2, 12), QStringLiteral("|1⟩"));
 
+    // Where the vector has been while stepping: a path from faint (oldest)
+    // to strong, one dot per stop.
+    if (i < trails_.size() && !trails_[i].empty()) {
+      const auto& trail = trails_[i];
+      QPointF previous = to_screen(trail.front().x, trail.front().y, trail.front().z);
+      const double count = static_cast<double>(trail.size());
+      for (std::size_t k = 0; k < trail.size(); ++k) {
+        const QPointF point = to_screen(trail[k].x, trail[k].y, trail[k].z);
+        const int alpha = static_cast<int>(60.0 + 150.0 * static_cast<double>(k + 1) / count);
+        painter.setPen(QPen(QColor(213, 94, 0, alpha), 1.4));
+        if (k > 0) painter.drawLine(previous, point);
+        painter.setBrush(QColor(213, 94, 0, alpha));
+        painter.drawEllipse(point, 2.2, 2.2);
+        painter.setBrush(Qt::NoBrush);
+        previous = point;
+      }
+      const BlochVector& now = vectors_[i];
+      painter.setPen(QPen(QColor(213, 94, 0, 210), 1.4, Qt::DotLine));
+      painter.drawLine(previous, to_screen(now.x, now.y, now.z));
+    }
+
     // The vector: blue when pure, fading towards grey as it shortens
     // (the qubit is entangled with the rest, or the state is mixed).
     const BlochVector& vector = vectors_[i];
@@ -151,12 +175,16 @@ StateView::StateView(QWidget* parent) : QWidget(parent) {
   layout->addWidget(tabs_);
 
   amplitudes_ = new QTableWidget(0, 5, this);
+  amplitudes_->setObjectName(QStringLiteral("amplitudes"));
   amplitudes_->setHorizontalHeaderLabels({QStringLiteral("Basis state"), QStringLiteral("Amplitude"),
                                           QStringLiteral("Probability"), QStringLiteral("|amplitude|"),
                                           QStringLiteral("Phase / π")});
   amplitudes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  // Basis states are as long as the register: never cut them off.
+  amplitudes_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
   amplitudes_->verticalHeader()->setVisible(false);
   amplitudes_->setAlternatingRowColors(true);
+  MakeSortable(amplitudes_);
   tabs_->addTab(amplitudes_, QStringLiteral("Amplitudes"));
 
   probabilities_ = new PlotWidget(this);
@@ -184,14 +212,16 @@ StateView::StateView(QWidget* parent) : QWidget(parent) {
   entanglement_note_->setStyleSheet(QStringLiteral("color: #555; padding: 4px;"));
   entanglement_layout->addWidget(entanglement_note_);
   entanglement_ = new QTableWidget(0, 2, entanglement_page);
+  entanglement_->setObjectName(QStringLiteral("entanglement"));
   entanglement_->setHorizontalHeaderLabels(
       {QStringLiteral("Subsystem"), QStringLiteral("Entropy S (bits)")});
   entanglement_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   entanglement_->verticalHeader()->setVisible(false);
+  MakeSortable(entanglement_);
   entanglement_layout->addWidget(entanglement_);
   tabs_->addTab(entanglement_page, QStringLiteral("Entanglement"));
 
-  Clear(QStringLiteral("Run the experiment, or step through it, to see its state."));
+  Clear(QStringLiteral("Run the program, or step through it, to see its state."));
 }
 
 QString StateView::BasisLabel(std::size_t index, int number_of_qubits) {
@@ -200,6 +230,12 @@ QString StateView::BasisLabel(std::size_t index, int number_of_qubits) {
     bits += ((index >> (number_of_qubits - 1 - q)) & 1U) ? '1' : '0';
   }
   return bits;
+}
+
+void StateView::ShowPage(const QString& name) {
+  for (int i = 0; i < tabs_->count(); ++i) {
+    if (tabs_->tabText(i) == name) tabs_->setCurrentIndex(i);
+  }
 }
 
 void StateView::Clear(const QString& message) {
@@ -213,7 +249,7 @@ void StateView::Clear(const QString& message) {
 }
 
 void StateView::SetState(const quantum::QuantumState& state, const QString& caption,
-                         const std::vector<QString>& qubit_names) {
+                         const std::vector<QString>& qubit_names, bool continue_trail) {
   const int qubits = state.number_of_qubits();
   caption_->setText(QStringLiteral("%1 — %2 qubits, norm %3")
                         .arg(caption)
@@ -232,9 +268,12 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
     const AmplitudeEntry& entry = largest[row];
     const int r = static_cast<int>(row);
     auto* basis = Cell(QStringLiteral("|%1⟩").arg(BasisLabel(entry.index, qubits)), false);
+    basis->setData(kSortRole, static_cast<double>(entry.index));
     basis->setFont(QFont(QStringLiteral("monospace")));
     amplitudes_->setItem(r, 0, basis);
-    amplitudes_->setItem(r, 1, Cell(FormatComplex(entry.amplitude, 6)));
+    QTableWidgetItem* amplitude = Cell(FormatComplex(entry.amplitude, 6));
+    amplitude->setData(kSortRole, std::abs(entry.amplitude));  // By size.
+    amplitudes_->setItem(r, 1, amplitude);
     amplitudes_->setItem(r, 2, Cell(QString::number(entry.probability, 'g', 8)));
     amplitudes_->setItem(r, 3, Cell(QString::number(std::abs(entry.amplitude), 'g', 8)));
     const double phase = std::abs(entry.amplitude) < 1e-14
@@ -242,6 +281,8 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
                              : std::arg(entry.amplitude) / std::numbers::pi;
     amplitudes_->setItem(r, 4, Cell(QString::number(phase, 'f', 4)));
   }
+
+  Resort(amplitudes_);
 
   // Probabilities: every basis state for small registers, otherwise the
   // largest ones (said so in the title).
@@ -273,10 +314,14 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
       plot.category_labels.push_back(BasisLabel(entries[i].index, qubits));
       total += entries[i].probability;
     }
+    // Spread over many states, the largest may be tiny: let the axis fit
+    // them rather than show empty bars on [0, 1].
+    plot.y_minimum = 0.0;
+    plot.y_maximum = 0.0;
     plot.title = QStringLiteral("Largest %1 of %2 basis states (together %3 of the probability)")
                      .arg(shown)
                      .arg(state.dimension())
-                     .arg(total, 0, 'f', 4);
+                     .arg(CompactNumber(total));
   }
   plot.series.push_back(bars);
   plot.provenance = caption;
@@ -298,10 +343,16 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
     vectors.push_back(QubitBlochVector(state, q));
     names.push_back(name_of(q));
   }
+  // The trail: earlier vectors of this stepped run (not of another run).
+  if (!continue_trail || trails_.size() != vectors.size()) trails_.assign(vectors.size(), {});
   bloch_note_->setText(QStringLiteral(
       "Each qubit's reduced state. |r| = 1: the qubit is in a pure state of its own; "
-      "|r| < 1: it is entangled with the other qubits."));
-  bloch_->SetVectors(vectors, names);
+      "|r| < 1: it is entangled with the other qubits.%1")
+                           .arg(continue_trail ? QStringLiteral(" Orange dots: where it was at the "
+                                                                "earlier stops of this stepped run.")
+                                               : QString()));
+  bloch_->SetVectors(vectors, names, trails_);
+  for (std::size_t q = 0; q < vectors.size(); ++q) trails_[q].push_back(vectors[q]);
 
   // Entropies: each qubit against the rest (from its Bloch vector), then the
   // cut between the first half and the second half of the register.
@@ -332,6 +383,7 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
       // Too large to diagonalize; the per-qubit rows still stand.
     }
   }
+  Resort(entanglement_);
 }
 
 }  // namespace neqsim::gui

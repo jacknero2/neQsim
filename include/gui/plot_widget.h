@@ -47,6 +47,10 @@ struct PlotData {
   // Fixed y range, used when low < high (e.g. probabilities in [0, 1]).
   double y_minimum = 0.0;
   double y_maximum = 0.0;
+  // Fixed x range, used when low < high (e.g. s in [0, 1]), so a plot with
+  // one point so far does not stretch around it.
+  double x_minimum = 0.0;
+  double x_maximum = 0.0;
   // Labels for integer x positions (bar charts of basis states).
   std::vector<QString> category_labels;
   // Vertical marker lines at x, with a label.

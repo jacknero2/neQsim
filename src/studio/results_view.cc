@@ -7,6 +7,7 @@
 #include <set>
 
 #include <QCheckBox>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QFile>
 #include <QFileDialog>
@@ -16,6 +17,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -26,6 +28,7 @@
 #include "app/platform.h"
 #include "app/run_record.h"
 #include "gui/plot_widget.h"
+#include "gui/table_sorting.h"
 #include "gui/state_view.h"
 
 namespace neqsim::gui {
@@ -35,8 +38,7 @@ namespace {
 constexpr char kPointIndex[] = "point";
 
 QTableWidgetItem* Cell(const QString& text) {
-  auto* item = new QTableWidgetItem(text);
-  item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+  auto* item = new SortableItem(text);
   item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
   return item;
 }
@@ -75,7 +77,7 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
   layout->setContentsMargins(4, 4, 4, 4);
 
   auto* header = new QHBoxLayout;
-  summary_ = new QLabel(QStringLiteral("No results yet: run the experiment (F5)."), this);
+  summary_ = new QLabel(QStringLiteral("No results yet: run the program (F5)."), this);
   summary_->setTextFormat(Qt::RichText);
   summary_->setWordWrap(true);
   connect(summary_, &QLabel::linkActivated, this,
@@ -90,15 +92,20 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
   layout->addWidget(splitter, 1);
 
   table_ = new QTableWidget(this);
+  table_->setObjectName(QStringLiteral("results"));
   table_->setAlternatingRowColors(true);
   table_->setSelectionBehavior(QAbstractItemView::SelectRows);
   table_->setSelectionMode(QAbstractItemView::SingleSelection);
   table_->verticalHeader()->setVisible(false);
-  connect(table_, &QTableWidget::currentCellChanged, this,
-          [this](int row, int, int, int) { ShowPoint(row); });
+  MakeSortable(table_);
+  // Rows may be sorted: each row's first cell knows its sweep point.
+  connect(table_, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
+    if (row >= 0 && table_->item(row, 0)) ShowPoint(table_->item(row, 0)->data(kRowDataRole).toInt());
+  });
   splitter->addWidget(table_);
 
   auto* tabs = new QTabWidget(this);
+  tabs_ = tabs;
   splitter->addWidget(tabs);
   splitter->setStretchFactor(0, 2);
   splitter->setStretchFactor(1, 3);
@@ -112,20 +119,30 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
   y_choice_ = new QComboBox(plot_page);
   group_choice_ = new QComboBox(plot_page);
   logarithmic_ = new QCheckBox(QStringLiteral("log y"), plot_page);
+  // Two rows, so the controls never force the window wider.
   choices->addWidget(new QLabel(QStringLiteral("Plot"), plot_page));
-  choices->addWidget(y_choice_, 1);
+  choices->addWidget(y_choice_);
   choices->addWidget(new QLabel(QStringLiteral("against"), plot_page));
-  choices->addWidget(x_choice_, 1);
-  choices->addWidget(new QLabel(QStringLiteral("one line per"), plot_page));
-  choices->addWidget(group_choice_, 1);
-  choices->addWidget(logarithmic_);
+  choices->addWidget(x_choice_);
+  auto* more_choices = new QHBoxLayout;
+  more_choices->addWidget(new QLabel(QStringLiteral("One line per"), plot_page));
+  more_choices->addWidget(group_choice_);
+  more_choices->addWidget(logarithmic_);
   auto* export_plot = new QPushButton(QStringLiteral("Export plot…"), plot_page);
-  choices->addWidget(export_plot);
+  more_choices->addWidget(export_plot);
   plot_layout->addLayout(choices);
+  plot_layout->addLayout(more_choices);
   plot_ = new PlotWidget(plot_page);
   plot_layout->addWidget(plot_, 1);
   connect(export_plot, &QPushButton::clicked, plot_, &PlotWidget::ExportWithDialog);
   for (QComboBox* box : {x_choice_, y_choice_, group_choice_}) {
+    // Room for a typical metric name, growing with the space available;
+    // sized to the longest name, the row would force the whole window
+    // wider and crush the side panels. The open list shows full names.
+    box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    box->setMinimumContentsLength(12);
+    box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    box->view()->setMinimumWidth(240);
     connect(box, &QComboBox::currentIndexChanged, this, &ResultsView::UpdatePlot);
   }
   connect(logarithmic_, &QCheckBox::toggled, this, &ResultsView::UpdatePlot);
@@ -135,11 +152,13 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
   tabs->addTab(counts_, QStringLiteral("Counts"));
 
   measurements_ = new QTableWidget(0, 4, this);
+  measurements_->setObjectName(QStringLiteral("measurements"));
   measurements_->setHorizontalHeaderLabels({QStringLiteral("Label"), QStringLiteral("Qubits"),
                                             QStringLiteral("Outcome"),
                                             QStringLiteral("Probability of outcome")});
   measurements_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   measurements_->verticalHeader()->setVisible(false);
+  MakeSortable(measurements_);
   tabs->addTab(measurements_, QStringLiteral("Measurements"));
 
   diagnostics_ = new QTextBrowser(this);
@@ -177,9 +196,21 @@ void ResultsView::SetResults(std::shared_ptr<const ExperimentResults> results,
   FillTable();
   FillChoices();
   UpdatePlot();
+  // A plot of one point says nothing; show its counts instead.
+  const bool sampled = !results_->points.empty() && results_->points.back().shots > 0;
+  if (results_->points.size() > 1) {
+    tabs_->setCurrentIndex(0);
+  } else if (sampled) {
+    tabs_->setCurrentWidget(counts_);
+  } else {
+    tabs_->setCurrentWidget(measurements_);
+  }
   if (!results_->points.empty()) {
+    // The last point, wherever sorting put its row.
     const int last = static_cast<int>(results_->points.size()) - 1;
-    table_->setCurrentCell(last, 0);
+    for (int row = 0; row < table_->rowCount(); ++row) {
+      if (table_->item(row, 0)->data(kRowDataRole).toInt() == last) table_->setCurrentCell(row, 0);
+    }
     ShowPoint(last);
   }
 }
@@ -220,7 +251,20 @@ void ResultsView::FillTable() {
       table_->setItem(r, column++, item);
     }
   }
+  for (int row = 0; row < table_->rowCount(); ++row) {
+    table_->item(row, 0)->setData(kRowDataRole, row);  // The sweep point.
+  }
+  Resort(table_);
   table_->resizeColumnsToContents();
+  // No taller than its rows need: a run of one point is one row, and the
+  // plots below get the rest of the space.
+  int height = table_->horizontalHeader()->height() + 2 * table_->frameWidth() + 2;
+  for (int row = 0; row < table_->rowCount(); ++row) height += table_->rowHeight(row);
+  if (table_->horizontalScrollBar()->isVisible() ||
+      table_->horizontalHeader()->length() > table_->viewport()->width()) {
+    height += table_->horizontalScrollBar()->sizeHint().height();
+  }
+  table_->setMaximumHeight(std::max(height, 60));
 }
 
 void ResultsView::FillChoices() {
@@ -432,6 +476,7 @@ void ResultsView::ShowPoint(int index) {
     measurements_->setItem(row, 2, Cell(QString::number(value, 'g', 12)));
     ++row;
   }
+  Resort(measurements_);
 
   const RunDiagnostics& diagnostics = point.diagnostics;
   QString blocks;

@@ -37,6 +37,8 @@ class CompareView : public QWidget {
 
  private:
   void Compare();
+  // The record shown in `row` (rows may be sorted).
+  const RunRecord& RecordAt(int row) const;
 
   QString runs_directory_;
   std::vector<RunRecord> records_;

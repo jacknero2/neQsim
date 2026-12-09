@@ -233,7 +233,7 @@ void RunController::StartWatchedAnneal(const Experiment& experiment,
     const std::vector<SweepPoint> points = ExpandSweeps(experiment);
     BuiltExperiment built = BuildExperiment(experiment, points.front(), options);
     if (!built.problem || !built.schedule) {
-      throw ParseError("This experiment has no anneal to watch", SourceLocation{1, 1});
+      throw ParseError("This program has no anneal to watch", SourceLocation{1, 1});
     }
     quantum::QuantumSimulator& simulator = *built.simulator;
     const quantum::IsingProblem& problem = *built.problem;
