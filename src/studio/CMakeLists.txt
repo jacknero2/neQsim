@@ -32,18 +32,42 @@ qt_add_resources(neqsim-studio "icons"
     ${neqsim_packaging}/icons/neqsim-studio.svg
     ${neqsim_packaging}/icons/neqsim-studio-256.png)
 
+# The reference manual (Help > Reference manual), from docs/reference.
+file(GLOB neqsim_reference_pages CONFIGURE_DEPENDS
+  ${PROJECT_SOURCE_DIR}/docs/reference/*.1
+  ${PROJECT_SOURCE_DIR}/docs/reference/*.5
+  ${PROJECT_SOURCE_DIR}/docs/reference/*.7)
+qt_add_resources(neqsim-studio "reference"
+  PREFIX "/reference"
+  BASE ${PROJECT_SOURCE_DIR}/docs/reference
+  FILES ${neqsim_reference_pages})
+
 target_link_libraries(neqsim-studio PRIVATE
   neqsim_core
+  JKQTMathText
   Qt6::Widgets
   Qt6::Svg
   Qt6::PrintSupport
-  Qt6::Concurrent)
+  Qt6::Concurrent
+  Qt6::Network)
+
+# Where Help > Check for updates looks: a GitHub repository whose releases
+# carry the installers (empty turns the check off).
+set(NEQSIM_UPDATE_REPOSITORY "jacknero2/neQsim" CACHE STRING
+    "GitHub repository (owner/name) whose releases the application checks for updates")
+target_compile_definitions(neqsim-studio PRIVATE
+  NEQSIM_UPDATE_REPOSITORY="${NEQSIM_UPDATE_REPOSITORY}")
 
 # Where the example gallery is found: next to the sources during
 # development; installed copies are found relative to the executable.
 target_compile_definitions(neqsim-studio PRIVATE
   NEQSIM_SOURCE_EXAMPLES="${PROJECT_SOURCE_DIR}/examples"
   QT_NO_KEYWORDS)
+
+# Find the math library installed next to it: lib/ beside bin/ on Linux.
+if(UNIX AND NOT APPLE)
+  set_target_properties(neqsim-studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+endif()
 
 if(APPLE)
   set_target_properties(neqsim-studio PROPERTIES

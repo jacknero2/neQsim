@@ -217,7 +217,7 @@ endif()
 # ------------------------------------------------------- desktop application
 set(neqsim_has_gui OFF)
 if(NEQSIM_BUILD_GUI AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/studio/CMakeLists.txt)
-  find_package(Qt6 6.2 QUIET COMPONENTS Widgets Svg PrintSupport Concurrent)
+  find_package(Qt6 6.2 QUIET COMPONENTS Widgets Svg PrintSupport Concurrent Xml Network)
   if(Qt6_FOUND)
     set(neqsim_has_gui ON)
     if(NEQSIM_DEPLOY_QT AND Qt6_VERSION VERSION_LESS 6.5)
@@ -239,6 +239,8 @@ else()
 endif()
 
 if(neqsim_has_gui)
+  # Typesets the math in the window (LGPL, a separate shared library).
+  add_subdirectory(third_party/jkqtmathtext)
   add_subdirectory(src/studio)
 endif()
 
