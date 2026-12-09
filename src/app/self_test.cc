@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "app/analysis.h"
+#include "app/estimate.h"
 #include "simulator_backend/annealing.h"
+#include "simulator_backend/converter.h"
 #include "simulator_backend/gates.h"
 #include "simulator_backend/kernels.h"
 #include "simulator_backend/observable.h"
@@ -300,8 +302,30 @@ SelfTestResult CheckTrotterRates() {
                           schedule.time_step()),
           {0, 1, 2, 3});
     }
+    // The same reference again, the reference with fusion off, and the
+    // product of the step matrices applied by plain matrix arithmetic.
+    QuantumSimulator again(1);
+    QuantumSimulator unfused(1);
+    again.AddQubits(4, quantum::InitialState::kPlus);
+    unfused.AddQubits(4, quantum::InitialState::kPlus);
+    quantum::ConverterOptions no_fusion;
+    no_fusion.fuse_gates = false;
+    unfused.set_converter_options(no_fusion);
+    quantum::StateVector plain = QuantumState(4).amplitudes();
+    for (std::size_t i = 0; i < plain.size(); ++i) plain[i] = 0.25;
+    for (int step = 1; step <= 16; ++step) {
+      const double s = schedule.StepMidpoint(step);
+      const Gate gate =
+          Gate::Evolution((1 - s) * driver + s * target, schedule.time_step());
+      again.AddGate(gate, {0, 1, 2, 3});
+      unfused.AddGate(gate, {0, 1, 2, 3});
+      plain = gate.matrix() * plain;
+    }
     by_operators.RunCircuit();
     by_schedule.RunCircuit();
+    again.RunCircuit();
+    unfused.RunCircuit();
+    const QuantumState plain_state(plain);
     const QuantumState& t = trotter.state();
     const QuantumState& e = by_operators.state();
     result.detail += Format(
@@ -312,6 +336,15 @@ SelfTestResult CheckTrotterRates() {
         std::abs(quantum::InnerProduct(t.amplitudes(), e.amplitudes())),
         PhaseInsensitiveDistance(t, e),
         PhaseInsensitiveDistance(e, by_schedule.state()));
+    result.detail += Format(
+        "; reference built twice differs by %.3e, unfused by %.3e; plain "
+        "matrix product differs from the reference by %.3e, from the "
+        "unfused reference by %.3e, from the Trotter state by %.3e; threads %d",
+        PhaseInsensitiveDistance(e, again.state()),
+        PhaseInsensitiveDistance(e, unfused.state()),
+        PhaseInsensitiveDistance(plain_state, e),
+        PhaseInsensitiveDistance(plain_state, unfused.state()),
+        PhaseInsensitiveDistance(plain_state, t), ActiveThreadCount());
     result.detail += "; problem: " + problem.ToString();
   }
   return result;
