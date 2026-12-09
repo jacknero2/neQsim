@@ -51,6 +51,10 @@ class CircuitView : public QWidget {
   QSize DiagramSize() const;
   void RenderDiagram(QPainter& painter) const;
 
+  // Drops the green bar at `fraction` of the diagram's width, as a drag
+  // there would (for scripted sessions).
+  void DropMarkerAt(double fraction);
+
   void SetZoom(double zoom);
   double zoom() const { return zoom_; }
 
@@ -71,10 +75,15 @@ class CircuitView : public QWidget {
   // (-1: before every operation).
   void GateDropped(const QString& gate, int qubit, int after_operation);
   void DeleteRequested(int operation);
+  // The green bar dropped: run until every operation before
+  // `next_operation` has run.
+  void ExecutionMarkerDragged(int next_operation);
 
  protected:
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
@@ -138,6 +147,12 @@ class CircuitView : public QWidget {
   // How far a stepped run is through the anneal `item`, as s in (0, 1);
   // -1 when it is not inside it.
   double AnnealProgress(const Item& item) const;
+  // Where the green bar is (at the start when not stepping), and its label.
+  std::pair<double, QString> MarkerPosition() const;
+  // Where a bar dragged to `x` snaps, and the operation the run would stop
+  // before: the gap between columns nearest x, or anywhere along an anneal.
+  std::pair<double, int> DragTarget(double x) const;
+  bool NearMarker(const QPointF& point) const;
   // The operation an item draws: the simulator's, or an expanded part.
   const quantum::Operation& ItemOperation(const Item& item) const;
   void LayoutPauseLabels();
@@ -162,6 +177,8 @@ class CircuitView : public QWidget {
   int execution_marker_ = -1;
   QString stale_reason_;  // Non-empty: the file has errors; this is older.
   QString execution_label_;
+  bool dragging_marker_ = false;
+  double drag_x_ = 0.0;  // Where the dragged bar is, in diagram units.
   int number_of_qubits_ = 0;
   double label_width_ = 70.0;
   double top_margin_ = 34.0;

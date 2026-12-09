@@ -32,6 +32,7 @@ class BlochSpheres : public QWidget {
                   std::vector<std::vector<BlochVector>> trails = {});
 
  protected:
+  void contextMenuEvent(QContextMenuEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
 

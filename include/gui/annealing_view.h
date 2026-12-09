@@ -39,6 +39,7 @@ class ProblemGraph : public QWidget {
   void SetAssignment(std::optional<std::size_t> assignment);
 
  protected:
+  void contextMenuEvent(QContextMenuEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
 
  private:
@@ -62,6 +63,7 @@ class ScheduleEditor : public QWidget {
   void ScheduleEdited(const QString& driver, const QString& problem);
 
  protected:
+  void contextMenuEvent(QContextMenuEvent* event) override;
   void paintEvent(QPaintEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
@@ -125,6 +127,8 @@ class AnnealingView : public QWidget {
   QLabel* spectrum_note_;
   QPushButton* spectrum_button_;
   QFutureWatcher<Spectrum>* spectrum_watcher_;
+  QString spectrum_key_;          // Problem and schedule of the spectrum shown.
+  bool spectrum_pending_ = false;  // Changed while one was being computed.
   PlotWidget* probability_plot_;
   PlotWidget* energy_plot_;
   QSpinBox* sample_count_;

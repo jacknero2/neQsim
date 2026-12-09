@@ -9,6 +9,8 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
@@ -32,6 +34,8 @@ namespace {
 
 // Spectra are computed by Lanczos iteration up to this many spins.
 constexpr int kLargestSpectrum = 16;
+// Up to this many spins the spectrum is computed without being asked.
+constexpr int kAutomaticSpectrum = 10;
 constexpr int kSpectrumPoints = 41;
 constexpr int kControlPoints = 5;
 
@@ -125,6 +129,18 @@ void ProblemGraph::paintEvent(QPaintEvent* /*event*/) {
 }
 
 // ---------------------------------------------------------- ScheduleEditor
+
+void ProblemGraph::contextMenuEvent(QContextMenuEvent* event) {
+  QMenu menu(this);
+  QAction* export_action = menu.addAction(QStringLiteral("Export image…"));
+  if (menu.exec(event->globalPos()) == export_action) ExportWidgetPicture(this, QStringLiteral("problem_graph"));
+}
+
+void ScheduleEditor::contextMenuEvent(QContextMenuEvent* event) {
+  QMenu menu(this);
+  QAction* export_action = menu.addAction(QStringLiteral("Export image…"));
+  if (menu.exec(event->globalPos()) == export_action) ExportWidgetPicture(this, QStringLiteral("schedule"));
+}
 
 ScheduleEditor::ScheduleEditor(QWidget* parent) : QWidget(parent) {
   setMinimumSize(220, 180);
@@ -349,9 +365,13 @@ AnnealingView::AnnealingView(QWidget* parent)
   layout->addWidget(summary_scroll);
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   layout->addWidget(splitter, 1);
 
   auto* left = new QSplitter(Qt::Vertical, splitter);
+
+  left->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   problem_table_ = new QTableWidget(0, 3, left);
   problem_table_->setObjectName(QStringLiteral("problem_terms"));
   problem_table_->setHorizontalHeaderLabels(
@@ -459,6 +479,24 @@ void AnnealingView::SetExperiment(std::shared_ptr<const BuiltExperiment> built) 
       spectrum_note_->clear();
     }
   }
+  // Small problems: the spectrum is worked out straight away, whenever the
+  // problem or the schedule changes, so the tab is never empty.
+  if (has_problem && built_->schedule && built_->problem->number_of_spins() <= kAutomaticSpectrum) {
+    QString key = QString::fromStdString(built_->problem->ToString());
+    for (int k = 0; k <= 8; ++k) {
+      key += QStringLiteral(";%1,%2")
+                 .arg(built_->schedule->driver_strength(k / 8.0), 0, 'g', 12)
+                 .arg(built_->schedule->problem_strength(k / 8.0), 0, 'g', 12);
+    }
+    if (key != spectrum_key_) {
+      spectrum_key_ = key;
+      if (spectrum_watcher_->isRunning()) {
+        spectrum_pending_ = true;
+      } else {
+        ComputeSpectrum();
+      }
+    }
+  }
 }
 
 void AnnealingView::FillProblemTable() {
@@ -517,6 +555,12 @@ void AnnealingView::ComputeSpectrum() {
 
 void AnnealingView::ShowSpectrum() {
   spectrum_button_->setEnabled(true);
+  if (spectrum_pending_) {
+    // The problem changed while this one was computed: do the new one.
+    spectrum_pending_ = false;
+    ComputeSpectrum();
+    return;
+  }
   const Spectrum spectrum = spectrum_watcher_->result();
   PlotData plot_data;
   plot_data.title = QStringLiteral("Lowest levels of H(s) = A(s) H_D + B(s) H_P");

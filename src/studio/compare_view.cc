@@ -46,6 +46,8 @@ CompareView::CompareView(QWidget* parent) : QWidget(parent) {
   layout->addWidget(heading_);
 
   auto* splitter = new QSplitter(Qt::Vertical, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   layout->addWidget(splitter, 1);
   auto* top = new QWidget(splitter);
   auto* top_layout = new QVBoxLayout(top);

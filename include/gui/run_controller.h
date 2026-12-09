@@ -70,8 +70,11 @@ class RunController : public QObject {
   bool stepping() const { return stepping_built_ != nullptr; }
 
   void StartRun(RunRequest request);
-  // Builds the first sweep point and runs to its first pause.
-  void StartStepping(const Experiment& experiment, const BuildOptions& options);
+  // Builds the first sweep point and shows its initial state. With
+  // `target_operation` > 0, runs straight on until every operation before
+  // that one has run (the green bar dragged there), stepping on from there.
+  void StartStepping(const Experiment& experiment, const BuildOptions& options,
+                     int target_operation = 0);
   // Runs to the next pause (or the end) of the stepped experiment.
   void StepToNextPause();
   void StopStepping();
@@ -113,6 +116,11 @@ class RunController : public QObject {
   std::shared_ptr<BuiltExperiment> stepping_built_;
   RunDiagnostics stepping_diagnostics_;
   int stepping_pause_number_ = 0;
+  // Each pause's label, in order (including one added at a dragged-to
+  // point), and where the last step stopped.
+  std::vector<QString> stepping_labels_;
+  int last_next_operation_ = 0;
+  bool last_step_ended_ = false;  // Finished or cancelled.
 };
 
 }  // namespace neqsim::gui

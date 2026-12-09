@@ -123,6 +123,8 @@ QuboDialog::QuboDialog(QWidget* parent) : QDialog(parent) {
   layout->addWidget(intro);
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   auto* left = new QWidget(splitter);
   auto* left_layout = new QVBoxLayout(left);
   left_layout->setContentsMargins(0, 0, 0, 0);

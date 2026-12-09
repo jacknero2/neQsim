@@ -60,6 +60,11 @@ struct PlotData {
   QString provenance;
 };
 
+// Asks for a file and saves `widget` as it looks: PNG (at three times
+// the screen resolution), SVG or PDF, from the extension. For pictures
+// that are not plots: the problem graph, the schedule, Bloch spheres.
+void ExportWidgetPicture(QWidget* widget, const QString& suggested_name);
+
 // Colour-blind-safe palette (Okabe and Ito), in order of use.
 QColor PaletteColor(int index);
 

@@ -127,6 +127,7 @@ std::function<void()> RunController::StepJob() {
   snapshot->state = simulator.state();
   snapshot->results = simulator.measurement_results();
   snapshot->built = stepping_built_;
+  last_step_ended_ = status != quantum::RunStatus::kPaused;
   if (status == quantum::RunStatus::kCancelled) {
     // Leave the run where it stopped; stepping again resumes it.
     snapshot->pause_label = QStringLiteral("stopped");
@@ -137,6 +138,7 @@ std::function<void()> RunController::StepJob() {
   if (status == quantum::RunStatus::kFinished) {
     snapshot->finished = true;
     snapshot->next_operation = simulator.number_of_operations();
+    last_next_operation_ = snapshot->next_operation;
     auto results = std::make_shared<ExperimentResults>();
     results->points.push_back(
         AnalyzeFinishedRun(*stepping_built_, stepping_diagnostics_, true));
@@ -157,18 +159,18 @@ std::function<void()> RunController::StepJob() {
       break;
     }
   }
-  const auto& labels = stepping_built_->pause_labels;
+  last_next_operation_ = snapshot->next_operation;
   snapshot->pause_label =
-      stepping_pause_number_ - 1 < static_cast<int>(labels.size())
-          ? QString::fromStdString(labels[static_cast<std::size_t>(stepping_pause_number_ - 1)])
+      stepping_pause_number_ - 1 < static_cast<int>(stepping_labels_.size())
+          ? stepping_labels_[static_cast<std::size_t>(stepping_pause_number_ - 1)]
           : QStringLiteral("pause %1").arg(stepping_pause_number_);
   return [this, snapshot] { Q_EMIT Paused(snapshot); };
 }
 
 void RunController::StartStepping(const Experiment& experiment,
-                                  const BuildOptions& options) {
+                                  const BuildOptions& options, int target_operation) {
   StopStepping();
-  Launch([this, experiment, options]() -> std::function<void()> {
+  Launch([this, experiment, options, target_operation]() -> std::function<void()> {
     const Clock::time_point build_start = Clock::now();
     const std::vector<SweepPoint> points = ExpandSweeps(experiment);
     stepping_built_ = std::make_shared<BuiltExperiment>(
@@ -177,6 +179,28 @@ void RunController::StartStepping(const Experiment& experiment,
     stepping_diagnostics_.build_seconds = SecondsSince(build_start);
     stepping_pause_number_ = 0;
     ApplyExecutionSettings(*stepping_built_);
+    quantum::QuantumSimulator& unstarted = *stepping_built_->simulator;
+    const int total = unstarted.number_of_operations();
+    const int target = std::clamp(target_operation, 0, total);
+    // A stop where the bar was dropped (unless there is one already).
+    const bool added_stop = target > 0 && target < total &&
+                            !unstarted.operations()[static_cast<std::size_t>(target - 1)]->pause_after();
+    if (added_stop) unstarted.PauseAfterOperation(target - 1);
+    // Every pause's label, in order, the added stop included.
+    stepping_labels_.clear();
+    std::size_t next_label = 0;
+    for (int i = 0; i < total; ++i) {
+      if (!unstarted.operations()[static_cast<std::size_t>(i)]->pause_after()) continue;
+      if (added_stop && i == target - 1) {
+        stepping_labels_.push_back(QStringLiteral("dragged here"));
+      } else {
+        const auto& labels = stepping_built_->pause_labels;
+        stepping_labels_.push_back(next_label < labels.size()
+                                       ? QString::fromStdString(labels[next_label])
+                                       : QStringLiteral("pause %1").arg(stepping_labels_.size() + 1));
+        ++next_label;
+      }
+    }
     stepping_diagnostics_.backend =
         quantum::ActiveKernelBackend() == quantum::KernelBackend::kSimd ? "simd" : "scalar";
     stepping_diagnostics_.threads = ActiveThreadCount();
@@ -190,6 +214,14 @@ void RunController::StartStepping(const Experiment& experiment,
           step.type == quantum::CompiledStep::Type::kDiagonal) {
         ++stepping_diagnostics_.block_sizes[static_cast<int>(step.qubits.size())];
       }
+    }
+    if (target > 0) {
+      // Straight on to the dragged-to point, through any pauses before it.
+      std::function<void()> shown;
+      do {
+        shown = StepJob();
+      } while (!last_step_ended_ && last_next_operation_ < target);
+      return shown;
     }
     // Show the initial state first, before anything has run.
     auto snapshot = std::make_shared<StepSnapshot>();

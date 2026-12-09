@@ -69,6 +69,7 @@ class MainWindow : public QMainWindow {
   // "open:<file>", "new", "tab:<name>", "subtab:<name>", "text:<program>"
   // (\n for new lines), "append:<text>", "undo", "run", "stop",
   // "convergence", "resize:<w>x<h>", "sort:<table>:<column>",
+  // "drop-bar:<fraction of the diagram's width>",
   // "close-dialog", "shot:<image>" (a screenshot mid-session).
   void PerformAction(const QString& action);
 
@@ -131,8 +132,17 @@ class MainWindow : public QMainWindow {
   // If the file is still being read, keeps `action` to do once it is and
   // returns true; otherwise returns false (go ahead now).
   bool WaitForPreview(std::function<void()> action);
+  // Runs a quick program (under 2 s) in the background whenever its text
+  // changes, so every view shows results; not recorded, no tab switch.
+  void MaybeRunAutomatically();
+  // During an automatic run: keeps `action` for right after it and
+  // returns true.
+  bool AfterAutomaticRun(std::function<void()> action);
   void Run();
   void Step();
+  // Starts stepping afresh and runs until every operation before
+  // `operation` has run (the green bar dragged there).
+  void StepTo(int operation);
   void Stop();
   void CheckConvergence();
   void WatchAnneal(int samples);
@@ -153,8 +163,6 @@ class MainWindow : public QMainWindow {
   void ExportQasm();
   void ExportExpanded();
   void ExportDiagram();
-  void ShowMetricHelp();
-  void ShowLanguageHelp();
 
   // Document state.
   QString file_path_;       // Empty for an untitled file.
@@ -172,6 +180,9 @@ class MainWindow : public QMainWindow {
   std::shared_ptr<const BuiltExperiment> last_good_built_;
   std::function<void()> run_when_ready_;
   std::function<void()> waiting_action_;  // Run, Step or a check, once the file is read.
+  bool automatic_run_ = false;              // The run going is an automatic one.
+  std::function<void()> after_automatic_run_;
+  QString automatic_run_text_;              // The text last run automatically.
   bool showing_results_of_stepping_ = false;
   QString rerun_original_;
 
@@ -207,6 +218,7 @@ class MainWindow : public QMainWindow {
   QAction* step_action_;
   QAction* stop_action_;
   QAction* convergence_action_;
+  QAction* automatic_action_ = nullptr;
   QAction* expand_action_;
   QAction* fold_action_;
   QMenu* recent_menu_;

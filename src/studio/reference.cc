@@ -361,9 +361,18 @@ ReferenceWindow::ReferenceWindow(QWidget* parent) : QWidget(parent, Qt::Window) 
   bar->addWidget(back_);
   bar->addWidget(forward_);
   bar->addWidget(search_, 1);
+  // A button too, not only the window manager's (tiling ones such as i3
+  // draw none) or Esc.
+  auto* close_button = new QToolButton(this);
+  close_button->setText(QStringLiteral("Close"));
+  close_button->setToolTip(QStringLiteral("Close the reference manual (Esc)"));
+  connect(close_button, &QToolButton::clicked, this, &QWidget::close);
+  bar->addWidget(close_button);
   layout->addLayout(bar);
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   list_ = new QListWidget(splitter);
   list_->setMinimumWidth(240);
   list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

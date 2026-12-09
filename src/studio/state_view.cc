@@ -6,6 +6,8 @@
 
 #include <QHeaderView>
 #include <QLabel>
+#include <QContextMenuEvent>
+#include <QMenu>
 #include <QPainter>
 #include <QScrollArea>
 #include <QTabWidget>
@@ -53,6 +55,12 @@ void BlochSpheres::SetVectors(std::vector<BlochVector> vectors,
   trails_ = std::move(trails);
   UpdateHeight();
   update();
+}
+
+void BlochSpheres::contextMenuEvent(QContextMenuEvent* event) {
+  QMenu menu(this);
+  QAction* export_action = menu.addAction(QStringLiteral("Export image…"));
+  if (menu.exec(event->globalPos()) == export_action) ExportWidgetPicture(this, QStringLiteral("bloch_spheres"));
 }
 
 void BlochSpheres::UpdateHeight() {
@@ -182,6 +190,7 @@ StateView::StateView(QWidget* parent) : QWidget(parent) {
   amplitudes_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   // Basis states are as long as the register: never cut them off.
   amplitudes_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+  amplitudes_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
   amplitudes_->verticalHeader()->setVisible(false);
   amplitudes_->setAlternatingRowColors(true);
   MakeSortable(amplitudes_);

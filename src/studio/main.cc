@@ -72,6 +72,16 @@ int main(int argc, char* argv[]) {
   parser.addOptions({screenshot, run, tab, size, action, delay});
   parser.process(application);
 
+  // Dividers between panes (and around the side panels) wide enough to
+  // grab, visible, and highlighted under the pointer.
+  application.setStyleSheet(QStringLiteral(
+      "QSplitter::handle { background: #e4e7ec; }"
+      "QSplitter::handle:horizontal { width: 7px; }"
+      "QSplitter::handle:vertical { height: 7px; }"
+      "QSplitter::handle:hover, QSplitter::handle:pressed { background: #8fb0e8; }"
+      "QMainWindow::separator { background: #e4e7ec; width: 7px; height: 7px; }"
+      "QMainWindow::separator:hover { background: #8fb0e8; }"));
+
   QIcon icon(QStringLiteral(":/icons/neqsim-studio.svg"));
   icon.addFile(QStringLiteral(":/icons/neqsim-studio-256.png"));
   QApplication::setWindowIcon(icon);

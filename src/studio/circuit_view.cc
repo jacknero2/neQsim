@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <utility>
 
 #include <QContextMenuEvent>
 #include <QDrag>
@@ -69,6 +71,7 @@ QString Readable(const std::string& label) {
 
 CircuitView::CircuitView(QWidget* parent) : QWidget(parent) {
   setAcceptDrops(true);
+  setMouseTracking(true);  // To show when the green bar can be dragged.
   setFocusPolicy(Qt::ClickFocus);
   setAutoFillBackground(true);
   QPalette background = palette();
@@ -869,40 +872,104 @@ void CircuitView::RenderDiagram(QPainter& painter) const {
     painter.drawText(QPointF(label.x + 3, baseline), label.text);
   }
 
-  // How far a stepped run has got.
-  if (execution_marker_ >= 0) {
-    double x = label_width_ + 6;
-    QString marker_text = QStringLiteral("state shown here");
-    const int last_run = execution_marker_ - 1;
-    if (last_run >= static_cast<int>(item_of_operation_.size())) {
-      x = right - 4;
-    } else if (last_run >= 0 && item_of_operation_[static_cast<std::size_t>(last_run)] >= 0) {
-      const Item& item = items_[static_cast<std::size_t>(item_of_operation_[static_cast<std::size_t>(last_run)])];
-      const QRectF box = ItemRect(item);
-      x = box.right() + 3;
-      // Part way through an anneal: inside its block, at the current s.
-      const double progress = item.anneal ? AnnealProgress(item) : -1.0;
-      if (progress > 0.0) {
-        const double plot_left = box.left() + 10;
-        x = plot_left + (box.width() - 20) * progress;
-        // The stop's own name is exact ("s = 0.5"); the drawing's
-        // position counts gates, which is close but not exact.
-        marker_text = execution_label_.isEmpty()
-                          ? QStringLiteral("s ≈ %1").arg(progress, 0, 'f', 2)
-                          : execution_label_;
-      }
+  // How far a stepped run has got (or, while the bar is dragged, where
+  // the run will go).
+  if (execution_marker_ >= 0 || dragging_marker_) {
+    auto [x, marker_text] = MarkerPosition();
+    if (dragging_marker_) {
+      const auto [snapped, target] = DragTarget(drag_x_);
+      x = snapped;
+      marker_text = QStringLiteral("release to run to here");
     }
     // The line runs past everything drawn, frames included, and its label
     // sits below all of it, where nothing else is.
     const double bottom = ContentBottom();
     painter.setPen(QPen(QColor(0, 150, 60), 3.0));
     painter.drawLine(QPointF(x, top_margin_ - 4), QPointF(x, bottom + 6));
+    // A grip at the top: the bar can be dragged.
+    painter.setBrush(QColor(0, 150, 60));
+    painter.drawRoundedRect(QRectF(x - 5, top_margin_ - 12, 10, 9), 2, 2);
+    painter.setBrush(Qt::NoBrush);
     painter.setPen(QColor(0, 120, 50));
-    painter.drawText(QPointF(x + 4, bottom + kMarkerLabelGap),
-                     execution_marker_ >= static_cast<int>(item_of_operation_.size())
-                         ? QStringLiteral("finished")
-                         : marker_text);
+    painter.drawText(QPointF(x + 4, bottom + kMarkerLabelGap), marker_text);
   }
+}
+
+std::pair<double, QString> CircuitView::MarkerPosition() const {
+  const double right = DiagramSize().width() - 16.0;
+  double x = label_width_ + 6;
+  if (execution_marker_ < 0) return {x, QString()};
+  QString text = QStringLiteral("state shown here");
+  const int last_run = execution_marker_ - 1;
+  if (last_run >= static_cast<int>(item_of_operation_.size())) {
+    return {right - 4, QStringLiteral("finished")};
+  }
+  if (last_run >= 0 && item_of_operation_[static_cast<std::size_t>(last_run)] >= 0) {
+    const Item& item = items_[static_cast<std::size_t>(item_of_operation_[static_cast<std::size_t>(last_run)])];
+    const QRectF box = ItemRect(item);
+    x = box.right() + 3;
+    // Part way through an anneal: inside its block, at the current s.
+    const double progress = item.anneal ? AnnealProgress(item) : -1.0;
+    if (progress > 0.0) {
+      x = box.left() + 10 + (box.width() - 20) * progress;
+      // The stop's own name is exact ("s = 0.5"); the drawing's position
+      // counts gates, which is close but not exact.
+      // A stop the bar was dragged to has no s of its own: give it.
+      text = execution_label_.isEmpty() || execution_label_ == QStringLiteral("dragged here")
+                 ? QStringLiteral("s ≈ %1").arg(progress, 0, 'f', 2)
+                 : execution_label_;
+    }
+  }
+  return {x, text};
+}
+
+std::pair<double, int> CircuitView::DragTarget(double x) const {
+  const auto& operations = built_->simulator->operations();
+  const int total = static_cast<int>(operations.size());
+  // Inside an anneal: anywhere along its schedule.
+  for (const Item& item : items_) {
+    if (!item.anneal) continue;
+    const QRectF box = ItemRect(item);
+    const double left = box.left() + 10;
+    const double width = box.width() - 20;
+    if (x > left && x < left + width) {
+      const double fraction = (x - left) / width;
+      const int count = item.last_operation - item.first_operation + 1;
+      return {x, item.first_operation + static_cast<int>(std::lround(fraction * count))};
+    }
+  }
+  // Elsewhere: the nearest gap between columns. Everything drawn left of
+  // it will have run.
+  const int columns = static_cast<int>(column_widths_.size());
+  int best = 0;
+  double best_distance = std::numeric_limits<double>::infinity();
+  for (int c = 0; c <= columns; ++c) {
+    const double gap = ColumnLeft(c) - kColumnGap / 2;
+    if (std::abs(gap - x) < best_distance) {
+      best_distance = std::abs(gap - x);
+      best = c;
+    }
+  }
+  if (best == columns) return {ColumnLeft(columns) - kColumnGap / 2, total};
+  int target = 0;
+  for (const Item& item : items_) {
+    if (item.column < best) target = std::max(target, item.last_operation + 1);
+  }
+  for (const Frame& frame : frames_) {
+    if (frame.passes > 0 && frame.last_column < best) target = std::max(target, frame.last_operation + 1);
+  }
+  return {ColumnLeft(best) - kColumnGap / 2, target};
+}
+
+void CircuitView::DropMarkerAt(double fraction) {
+  if (!built_ || !built_->simulator) return;
+  Q_EMIT ExecutionMarkerDragged(DragTarget(fraction * DiagramSize().width()).second);
+}
+
+bool CircuitView::NearMarker(const QPointF& point) const {
+  if (!built_ || !built_->simulator || !stale_reason_.isEmpty()) return false;
+  const double x = MarkerPosition().first;
+  return std::abs(point.x() - x) <= 7.0 && point.y() >= top_margin_ - 14 && point.y() <= ContentBottom() + 8;
 }
 
 void CircuitView::paintEvent(QPaintEvent* /*event*/) {
@@ -912,6 +979,17 @@ void CircuitView::paintEvent(QPaintEvent* /*event*/) {
   painter.scale(scale, scale);
   if (!stale_reason_.isEmpty()) painter.setOpacity(0.4);
   RenderDiagram(painter);
+  // Not stepping: a faint bar at the start, to drag along (on screen only,
+  // never in exports).
+  if (execution_marker_ < 0 && !dragging_marker_ && built_ && built_->simulator &&
+      stale_reason_.isEmpty() && number_of_qubits_ > 0) {
+    const double x = MarkerPosition().first;
+    painter.setPen(QPen(QColor(0, 150, 60, 90), 2.0, Qt::DashLine));
+    painter.drawLine(QPointF(x, top_margin_ - 4), QPointF(x, ContentBottom() + 6));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 150, 60, 110));
+    painter.drawRoundedRect(QRectF(x - 5, top_margin_ - 12, 10, 9), 2, 2);
+  }
   painter.restore();
   if (!stale_reason_.isEmpty()) {
     // Not part of the diagram (exports never show it): a note over it.
@@ -930,6 +1008,13 @@ void CircuitView::paintEvent(QPaintEvent* /*event*/) {
 
 void CircuitView::mousePressEvent(QMouseEvent* event) {
   const QPointF point = event->position() / Scale();
+  if (event->button() == Qt::LeftButton && NearMarker(point)) {
+    dragging_marker_ = true;
+    drag_x_ = point.x();
+    setCursor(Qt::SizeHorCursor);
+    update();
+    return;
+  }
   int found = -1;
   for (const Item& item : items_) {
     if (ItemRect(item).adjusted(-3, -3, 3, 3).contains(point)) {
@@ -940,6 +1025,36 @@ void CircuitView::mousePressEvent(QMouseEvent* event) {
   selected_operation_ = found;
   update();
   Q_EMIT OperationSelected(found);
+}
+
+void CircuitView::mouseMoveEvent(QMouseEvent* event) {
+  const QPointF point = event->position() / Scale();
+  if (dragging_marker_) {
+    drag_x_ = point.x();
+    update();
+    return;
+  }
+  // Show that the green bar can be dragged.
+  if (NearMarker(point)) {
+    setCursor(Qt::SizeHorCursor);
+    setToolTip(QStringLiteral("Drag the green bar along the circuit to run it to that point"));
+  } else {
+    unsetCursor();
+    setToolTip(QString());
+  }
+  QWidget::mouseMoveEvent(event);
+}
+
+void CircuitView::mouseReleaseEvent(QMouseEvent* event) {
+  if (!dragging_marker_) {
+    QWidget::mouseReleaseEvent(event);
+    return;
+  }
+  dragging_marker_ = false;
+  unsetCursor();
+  const int target = DragTarget(drag_x_).second;
+  update();
+  Q_EMIT ExecutionMarkerDragged(target);
 }
 
 void CircuitView::keyPressEvent(QKeyEvent* event) {

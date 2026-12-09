@@ -89,6 +89,8 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
   layout->addLayout(header);
 
   auto* splitter = new QSplitter(Qt::Vertical, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   layout->addWidget(splitter, 1);
 
   table_ = new QTableWidget(this);

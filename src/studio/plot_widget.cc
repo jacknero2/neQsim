@@ -367,6 +367,43 @@ QString Latex(const QString& text) {
 
 }  // namespace
 
+void ExportWidgetPicture(QWidget* widget, const QString& suggested_name) {
+  const QString path = QFileDialog::getSaveFileName(
+      widget, QStringLiteral("Export image"), suggested_name + QStringLiteral(".png"),
+      QStringLiteral("PNG (*.png);;SVG (*.svg);;PDF (*.pdf)"));
+  if (path.isEmpty()) return;
+  const QString suffix = QFileInfo(path).suffix().toLower();
+  const QSize size = widget->size();
+  bool written = true;
+  if (suffix == QStringLiteral("svg")) {
+    QSvgGenerator generator;
+    generator.setFileName(path);
+    generator.setSize(size);
+    generator.setViewBox(QRect(QPoint(0, 0), size));
+    QPainter painter(&generator);
+    widget->render(&painter);
+  } else if (suffix == QStringLiteral("pdf")) {
+    QPdfWriter writer(path);
+    writer.setPageSize(QPageSize(QSizeF(size.width() * 0.25, size.height() * 0.25), QPageSize::Millimeter));
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0));
+    writer.setResolution(600);
+    QPainter painter(&writer);
+    painter.scale(writer.width() / static_cast<double>(size.width()),
+                  writer.height() / static_cast<double>(size.height()));
+    widget->render(&painter);
+  } else {
+    constexpr int kScale = 3;
+    QImage image(size * kScale, QImage::Format_ARGB32);
+    image.setDevicePixelRatio(kScale);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    widget->render(&painter);
+    painter.end();
+    written = image.save(path);
+  }
+  if (!written) QMessageBox::warning(widget, QStringLiteral("Export failed"), QStringLiteral("Cannot write %1").arg(path));
+}
+
 QColor PaletteColor(int index) {
   static const QColor kColors[] = {
       QColor(0x00, 0x72, 0xB2), QColor(0xD5, 0x5E, 0x00),

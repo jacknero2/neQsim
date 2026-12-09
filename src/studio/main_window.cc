@@ -70,11 +70,14 @@ constexpr int kPreviewDelayMilliseconds = 300;
 constexpr int kMaximumRecentFiles = 10;
 // Runs estimated to take longer than this ask before starting.
 constexpr double kLongRunSeconds = 60.0;
+// Programs estimated to run faster than this are run automatically when
+// opened or changed, so every view shows results without pressing F5.
+constexpr double kAutomaticRunSeconds = 2.0;
 
 const char kNewFileText[] =
     "neqsim 1\n"
     "# A new program. F5 runs it; F10 steps from pause to pause.\n"
-    "# Help > Language reference lists everything a file can contain.\n"
+    "# F1 opens the reference manual: nqs(5) lists everything a file can contain.\n"
     "qubits 2\n"
     "\n"
     "circuit {\n"
@@ -191,7 +194,7 @@ void MainWindow::BuildLayout() {
            [this] { circuit_->SetZoom(1.0); });
   circuit_layout->addLayout(diagram_bar);
   circuit_splitter_ = new QSplitter(Qt::Vertical, circuit_page);
-  circuit_splitter_->setChildrenCollapsible(false);
+  circuit_splitter_->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   diagram_scroll_ = new QScrollArea(circuit_splitter_);
   circuit_ = new CircuitView(diagram_scroll_);
   diagram_scroll_->setWidget(circuit_);
@@ -216,6 +219,8 @@ void MainWindow::BuildLayout() {
   tabs_->addTab(compare_, QStringLiteral("Compare"));
 
   auto* splitter = new QSplitter(Qt::Horizontal, this);
+
+  splitter->setChildrenCollapsible(false);  // Panes shrink to a minimum, never vanish.
   splitter->addWidget(editor_);
   splitter->addWidget(tabs_);
   splitter->setStretchFactor(0, 2);
@@ -318,6 +323,16 @@ void MainWindow::BuildActions() {
                                           "its state (F10)"));
   stop_action_ = run->addAction(QStringLiteral("S&top"), this, &MainWindow::Stop);
   stop_action_->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F5));
+  automatic_action_ = run->addAction(QStringLiteral("Run &automatically after changes"));
+  automatic_action_->setCheckable(true);
+  automatic_action_->setChecked(QSettings().value(QStringLiteral("run/automatic"), true).toBool());
+  automatic_action_->setToolTip(QStringLiteral(
+      "Programs that take under 2 seconds are run whenever they are opened or edited, so the "
+      "results, state and annealing views are always filled in. F5 still makes a saved run."));
+  connect(automatic_action_, &QAction::toggled, this, [this](bool on) {
+    QSettings().setValue(QStringLiteral("run/automatic"), on);
+    if (on) MaybeRunAutomatically();
+  });
   run->addSeparator();
   convergence_action_ = run->addAction(QStringLiteral("&Convergence check"), this,
                                        &MainWindow::CheckConvergence);
@@ -366,8 +381,7 @@ void MainWindow::BuildActions() {
     help->addAction(QStringLiteral("Check for &updates…"), this, [this] { updates_->CheckNow(); });
   }
   help->addSeparator();
-  help->addAction(QStringLiteral("&Language reference"), this, &MainWindow::ShowLanguageHelp);
-  help->addAction(QStringLiteral("&Metrics"), this, &MainWindow::ShowMetricHelp);
+  help->addAction(QStringLiteral("&Metrics"), this, [this] { ShowReference(QStringLiteral("metrics(7)")); });
   help->addSeparator();
   help->addAction(QStringLiteral("&Self-test…"), this, [this] {
     SelfTestDialog dialog(this);
@@ -428,6 +442,7 @@ void MainWindow::ConnectSignals() {
   connect(circuit_, &CircuitView::OperationSelected, this, &MainWindow::OperationSelected);
   connect(circuit_, &CircuitView::GateDropped, this, &MainWindow::InsertGate);
   connect(circuit_, &CircuitView::DeleteRequested, this, &MainWindow::DeleteOperation);
+  connect(circuit_, &CircuitView::ExecutionMarkerDragged, this, &MainWindow::StepTo);
   connect(inspector_, &Inspector::LocationClicked, editor_, &CodeEditor::GoTo);
 
   connect(annealing_, &AnnealingView::WatchRequested, this, &MainWindow::WatchAnneal);
@@ -680,6 +695,7 @@ void MainWindow::PreviewFinished() {
   ApplyPreview(preview);
   preview_ = std::move(preview);
   UpdateRunActions();
+  MaybeRunAutomatically();
   if (waiting_action_) {
     auto action = std::move(waiting_action_);
     waiting_action_ = nullptr;
@@ -966,7 +982,9 @@ void MainWindow::ApplyScheduleEdit(const QString& driver, const QString& problem
 // ----------------------------------------------------------------- running
 
 void MainWindow::UpdateRunActions() {
-  const bool busy = controller_->busy();
+  // An automatic run is short and gives way: the user's own actions stay
+  // available and follow it.
+  const bool busy = controller_->busy() && !automatic_run_;
   const bool ready = preview_ && preview_->built && !preview_->HasErrors();
   run_action_->setEnabled(!busy && ready);
   step_action_->setEnabled(!busy && (ready || controller_->stepping()));
@@ -1020,7 +1038,39 @@ bool MainWindow::WaitForPreview(std::function<void()> action) {
   return true;
 }
 
+bool MainWindow::AfterAutomaticRun(std::function<void()> action) {
+  if (!automatic_run_ || !controller_->busy()) return false;
+  after_automatic_run_ = std::move(action);
+  return true;
+}
+
+void MainWindow::MaybeRunAutomatically() {
+  if (!automatic_action_ || !automatic_action_->isChecked() || controller_->busy() ||
+      controller_->stepping()) {
+    return;
+  }
+  if (!preview_ || !preview_->experiment || !preview_->built || preview_->HasErrors() ||
+      !preview_->estimate || !preview_->estimate->fits_in_memory ||
+      preview_->estimate->total_seconds > kAutomaticRunSeconds) {
+    return;
+  }
+  // Once per version of the text (and folder, for relative file names).
+  const QString text = editor_->toPlainText() + QChar(0) + BaseDirectory();
+  if (text == automatic_run_text_) return;
+  automatic_run_text_ = text;
+  RunRequest request;
+  request.experiment = *preview_->experiment;
+  request.options.build.base_directory = BaseDirectory().toStdString();
+  request.experiment_text = editor_->toPlainText().toStdString();
+  // No runs_directory: automatic runs are not recorded.
+  automatic_run_ = true;
+  showing_results_of_stepping_ = false;
+  run_label_->setText(QStringLiteral("Updating results…"));
+  controller_->StartRun(std::move(request));
+}
+
 void MainWindow::Run() {
+  if (AfterAutomaticRun([this] { Run(); })) return;
   if (controller_->busy() || WaitForPreview([this] { Run(); }) || !CheckRunnable(true)) return;
   if (!file_path_.isEmpty() && editor_->document()->isModified()) {
     // A record must match the file on disk, so save first.
@@ -1041,6 +1091,7 @@ void MainWindow::Run() {
 }
 
 void MainWindow::Step() {
+  if (AfterAutomaticRun([this] { Step(); })) return;
   if (controller_->busy()) return;
   if (controller_->stepping()) {
     controller_->StepToNextPause();
@@ -1054,6 +1105,19 @@ void MainWindow::Step() {
   was_in_anneal_ = false;
   run_label_->setText(QStringLiteral("Stepping"));
   controller_->StartStepping(*preview_->experiment, options);
+}
+
+void MainWindow::StepTo(int operation) {
+  if (AfterAutomaticRun([this, operation] { StepTo(operation); })) return;
+  if (controller_->busy()) return;
+  if (WaitForPreview([this, operation] { StepTo(operation); }) || !CheckRunnable(false)) return;
+  showing_results_of_stepping_ = true;
+  BuildOptions options;
+  options.base_directory = BaseDirectory().toStdString();
+  options.anneal_stops = anneal_stops_->value();
+  was_in_anneal_ = false;
+  run_label_->setText(QStringLiteral("Running to the dragged point…"));
+  controller_->StartStepping(*preview_->experiment, options, operation);
 }
 
 void MainWindow::Stop() {
@@ -1071,6 +1135,7 @@ void MainWindow::Stop() {
 }
 
 void MainWindow::CheckConvergence() {
+  if (AfterAutomaticRun([this] { CheckConvergence(); })) return;
   if (controller_->busy() || WaitForPreview([this] { CheckConvergence(); }) || !CheckRunnable(true)) {
     return;
   }
@@ -1126,6 +1191,8 @@ void MainWindow::Rerun(const QString& record_directory) {
 }
 
 void MainWindow::RunFinished(std::shared_ptr<ExperimentResults> results, const QString& record) {
+  const bool automatic = automatic_run_;
+  automatic_run_ = false;
   if (!showing_results_of_stepping_) circuit_->SetExecutionMarker(-1);
   results_->SetResults(results, Provenance(), record);
   if (!results->points.empty()) {
@@ -1156,6 +1223,17 @@ void MainWindow::RunFinished(std::shared_ptr<ExperimentResults> results, const Q
     controller_->StopStepping();
     UpdateRunActions();
     return;  // The state view already shows the final state.
+  }
+  if (automatic) {
+    // Every view is filled in; where the user is stays as it is.
+    run_label_->setText(QStringLiteral("Results updated automatically") +
+                        run_label_->text().section(QStringLiteral(" in "), 1).prepend(QStringLiteral(" in ")));
+    if (after_automatic_run_) {
+      auto action = std::move(after_automatic_run_);
+      after_automatic_run_ = nullptr;
+      action();
+    }
+    return;
   }
   project_->Refresh();
   compare_->Refresh();
@@ -1221,6 +1299,17 @@ void MainWindow::ShowSteppedState(const quantum::QuantumState& state, const QStr
 void MainWindow::HideSteppedState() { stepped_state_->hide(); }
 
 void MainWindow::RunFailed(const QString& message, SourceLocation location) {
+  if (automatic_run_) {
+    // Quietly: the user did not ask for this run.
+    automatic_run_ = false;
+    run_label_->setText(QStringLiteral("Automatic run failed: %1").arg(message));
+    if (after_automatic_run_) {
+      auto action = std::move(after_automatic_run_);
+      after_automatic_run_ = nullptr;
+      action();
+    }
+    return;
+  }
   run_label_->setText(QStringLiteral("Failed"));
   controller_->StopStepping();
   UpdateRunActions();
@@ -1269,6 +1358,8 @@ void MainWindow::PerformAction(const QString& action) {
   } else if (action.startsWith(QStringLiteral("resize:"))) {
     const QStringList size = argument.split('x');
     if (size.size() == 2) resize(size[0].toInt(), size[1].toInt());
+  } else if (action.startsWith(QStringLiteral("drop-bar:"))) {
+    circuit_->DropMarkerAt(argument.toDouble());
   } else if (action == QStringLiteral("run")) {
     Run();
   } else if (action == QStringLiteral("stop")) {
@@ -1744,58 +1835,6 @@ void MainWindow::ExportDiagram() {
                   writer.height() / static_cast<double>(size.height()));
     circuit_->RenderDiagram(painter);
   }
-}
-
-void MainWindow::ShowMetricHelp() {
-  QString text;
-  for (const auto& [name, description] : MetricDescriptions()) {
-    text += QStringLiteral("%1\n    %2\n\n").arg(QString::fromStdString(name), QString::fromStdString(description));
-  }
-  TextDialog dialog(QStringLiteral("Metrics"),
-                    QStringLiteral("Names for the <code>report</code> line, and what they mean:"),
-                    text, this);
-  dialog.exec();
-}
-
-void MainWindow::ShowLanguageHelp() {
-  // The full reference ships as docs/nqs_format.md; this is the summary.
-  const QString summary = QStringLiteral(
-      "neqsim 1                          first line of every file\n"
-      "qubits 3 init |0+1>               register q; init zero|one|plus|minus|random or a ket\n"
-      "const theta = pi/4                constants (pi, tau, e, im; sin, cos, sqrt, exp, ...)\n"
-      "gate bell a, b { h a; cx a, b }   your own gates\n"
-      "unitary w = [[0, 1im], [1im, 0]]  a gate from a matrix (checked to be unitary)\n"
-      "\n"
-      "circuit {\n"
-      "  h q[0]; cx q[0], q[1]           OpenQASM 3 gate statements\n"
-      "  rz(theta) q[2]\n"
-      "  for i in [0:2] { ry(i*pi/4) q[i] }      inclusive ranges, [start:step:end] too\n"
-      "  ctrl @ s q[0], q[1]             modifiers: ctrl @, ctrl(2) @, inv @\n"
-      "  barrier q                       accepted for OpenQASM; no effect\n"
-      "  h q                             a gate on a whole register\n"
-      "  pause \"label\"                   stop here when stepping (F10)\n"
-      "  expect 0.5 Z0 Z1 - X2           record <O> without collapsing\n"
-      "  measure q[0]                    mid-circuit measurement (collapses)\n"
-      "}\n"
-      "\n"
-      "problem maxcut { edge 0, 1; edge 1, 2 }   also ising { field i, h; coupling i, j, J },\n"
-      "                                  qubo { entry i, j, q }, partition { numbers ... },\n"
-      "                                  spinglass { spins n; seed k }\n"
-      "anneal { time = 10; steps = 200; trotter = 2; A(s) = 1 - s; B(s) = s; pause_every = 20 }\n"
-      "\n"
-      "sweep T in [1, 5, 20]             run once per value (use T in expressions)\n"
-      "sweep instance in [1:10]          ... combined with: statistics over instance\n"
-      "observe Z0 Z1 + 0.5 X0            expectation values of the final state\n"
-      "measure q shots 1000              sample the final state\n"
-      "run { seed = 42; threads = auto; backend = simd; fusion = 5 }\n"
-      "report success_probability, tts99\n"
-      "\n"
-      "OpenQASM 2 and 3 files open directly.\n");
-  TextDialog dialog(QStringLiteral("Language reference"),
-                    QStringLiteral("The program file format at a glance. The full reference is "
-                                   "docs/nqs_format.md."),
-                    summary, this);
-  dialog.exec();
 }
 
 }  // namespace neqsim::gui
