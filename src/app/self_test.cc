@@ -339,7 +339,7 @@ SelfTestResult CheckTrotterRates() {
     result.detail += Format(
         "; reference built twice differs by %.3e, unfused by %.3e; plain "
         "matrix product differs from the reference by %.3e, from the "
-        "unfused reference by %.3e, from the Trotter state by %.3e; threads %d",
+        "unfused reference by %.3e, from the Trotter state by %.3e; threads %.0f",
         PhaseInsensitiveDistance(e, again.state()),
         PhaseInsensitiveDistance(e, unfused.state()),
         PhaseInsensitiveDistance(plain_state, e),

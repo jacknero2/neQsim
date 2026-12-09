@@ -142,17 +142,19 @@ enum class TrotterOrder {
 };
 
 // How H(s) = A(s) H_D + B(s) H_P changes over the anneal.
+// The default schedule: A(s) = 1 - s and B(s) = s.
+double LinearDriverStrength(double s);
+double LinearProblemStrength(double s);
+
 struct AnnealingSchedule {
   double total_time = 10.0;  // T
   int number_of_steps = 100;  // M; Δt = T / M.
 
-  // A(s) and B(s) for s in [0, 1]. Linear by default.
-  std::function<double(double)> driver_strength = [](double s) {
-    return 1.0 - s;
-  };
-  std::function<double(double)> problem_strength = [](double s) {
-    return s;
-  };
+  // A(s) and B(s) for s in [0, 1]. Linear by default. (Named functions,
+  // not lambdas: MSVC gave two lambdas in these default initializers one
+  // definition between them, so A and B were the same function.)
+  std::function<double(double)> driver_strength = LinearDriverStrength;
+  std::function<double(double)> problem_strength = LinearProblemStrength;
 
   TrotterOrder trotter_order = TrotterOrder::kSecond;
 

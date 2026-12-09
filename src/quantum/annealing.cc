@@ -65,6 +65,9 @@ void AddPauseIfPossible(QuantumSimulator* simulator) {
 
 }  // namespace
 
+double LinearDriverStrength(double s) { return 1.0 - s; }
+double LinearProblemStrength(double s) { return s; }
+
 // ======================================================== IsingProblem
 
 IsingProblem::IsingProblem(int number_of_spins)

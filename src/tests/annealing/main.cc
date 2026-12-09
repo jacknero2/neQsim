@@ -130,6 +130,19 @@ void TestIsingProblems(TestContext& test) {
               "Couplings accumulate in either order");
 }
 
+// The default schedule really is A(s) = 1 - s, B(s) = s. (On MSVC the two
+// default lambdas once collapsed into one function; tests that use the
+// schedule on both sides could not notice.)
+void TestDefaultSchedule(TestContext& test) {
+  const AnnealingSchedule schedule;
+  for (double s : {0.0, 0.25, 0.7, 1.0}) {
+    test.ExpectNear(schedule.driver_strength(s), 1.0 - s, 1e-15,
+                    "Default A(s) = 1 - s at s = " + std::to_string(s));
+    test.ExpectNear(schedule.problem_strength(s), s, 1e-15,
+                    "Default B(s) = s at s = " + std::to_string(s));
+  }
+}
+
 void TestTrotterConvergence(TestContext& test) {
   std::mt19937_64 generator(5);
   IsingProblem problem = IsingProblem::RandomSpinGlass(4, generator);
@@ -227,6 +240,7 @@ void TestAnnealingPauses(TestContext& test) {
 
 constexpr testing::TestCase kTestCases[] = {
     {"Ising problems", TestIsingProblems},
+    {"Default schedule", TestDefaultSchedule},
     {"Trotter convergence", TestTrotterConvergence},
     {"Landau-Zener transition", TestLandauZener},
     {"Adiabatic limit", TestAdiabaticLimit},
