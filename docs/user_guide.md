@@ -32,9 +32,9 @@ word under the cursor.
   gates inside, framed with the gate's name), pauses as red lines, and an
   anneal as one block.
   Click a gate to see it in the Inspector and its line in the editor;
-  putting the cursor on a line highlights the gates it makes. Drag a gate
-  from the palette onto a wire to add it to the file; select a gate and
-  press Delete to remove its statement (Ctrl+Z undoes either).
+  putting the cursor on a line highlights the gates it makes. Gates are
+  added by writing them in the file; select a gate and press Delete to
+  remove its statement (Ctrl+Z undoes it).
 - **Inspector** (right): the selected gate's matrix, with its unitarity
   checked (max |U†U − I|), or a summary of the program, including the
   problem Hamiltonian of an anneal.
@@ -54,10 +54,11 @@ the original back.)
 
 Open **bell** from the Examples.
 
-1. Press **F10** (*Run > Step through*). A panel under the diagram shows
+1. Press **F10** (*Run > Step*). A panel under the diagram shows
    the initial state |00⟩ (the State tab shows it too), and a green line in
    the diagram shows where you are. Stepping never takes you off the tab
-   you are on.
+   you are on. The panel has its own buttons: *Next pause* (F10), *Run to
+   the end* and *Stop*.
 2. Press **F10** again: the run stops at `pause "superposition"`. The
    *Amplitudes* table shows (|00⟩ + |10⟩)/√2, and in *Bloch vectors* qubit 0
    points along x with length 1: a pure state of its own.

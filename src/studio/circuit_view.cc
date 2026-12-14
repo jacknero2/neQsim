@@ -7,10 +7,7 @@
 #include <utility>
 
 #include <QContextMenuEvent>
-#include <QDrag>
-#include <QDragEnterEvent>
 #include <QMenu>
-#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -44,9 +41,6 @@ constexpr double kLoopArrowHeight = 14.0;
 const QColor kLoopColor(120, 70, 170);
 // From the lowest thing drawn to the baseline of the stepping marker's label.
 constexpr double kMarkerLabelGap = 20.0;
-// One gate of the palette.
-constexpr int kPaletteCellWidth = 52;
-constexpr int kPaletteCellHeight = 34;
 
 const QColor kWireColor(90, 90, 90);
 const QColor kGateFill(232, 240, 254);
@@ -70,7 +64,6 @@ QString Readable(const std::string& label) {
 }  // namespace
 
 CircuitView::CircuitView(QWidget* parent) : QWidget(parent) {
-  setAcceptDrops(true);
   setMouseTracking(true);  // To show when the green bar can be dragged.
   setFocusPolicy(Qt::ClickFocus);
   setAutoFillBackground(true);
@@ -789,14 +782,6 @@ void CircuitView::RenderDiagram(QPainter& painter) const {
                      Qt::AlignRight | Qt::AlignVCenter, name + "  " + initial);
   }
 
-  // Drop preview.
-  if (drop_qubit_ >= 0 && drop_column_ >= 0) {
-    const double left = ColumnLeft(drop_column_) - kColumnGap / 2 - 1;
-    painter.setPen(QPen(QColor(0, 140, 70), 2.0));
-    painter.drawLine(QPointF(left, WireY(drop_qubit_) - kBoxHeight / 2),
-                     QPointF(left, WireY(drop_qubit_) + kBoxHeight / 2));
-  }
-
   // Frames behind their contents: folded loops first, then the custom
   // gates they may contain.
   QFont small = DiagramFont();
@@ -1081,49 +1066,6 @@ void CircuitView::wheelEvent(QWheelEvent* event) {
   QWidget::wheelEvent(event);
 }
 
-void CircuitView::dragEnterEvent(QDragEnterEvent* event) {
-  if (event->mimeData()->hasFormat(kGateMimeType) && number_of_qubits_ > 0) {
-    event->acceptProposedAction();
-  }
-}
-
-void CircuitView::dragMoveEvent(QDragMoveEvent* event) {
-  const QPointF point = event->position() / Scale();
-  drop_qubit_ = QubitAt(point.y());
-  drop_column_ = drop_qubit_ >= 0 ? ColumnAt(point.x()) : -1;
-  update();
-  if (drop_qubit_ >= 0) {
-    event->acceptProposedAction();
-  } else {
-    event->ignore();
-  }
-}
-
-void CircuitView::dragLeaveEvent(QDragLeaveEvent* /*event*/) {
-  drop_qubit_ = -1;
-  drop_column_ = -1;
-  update();
-}
-
-void CircuitView::dropEvent(QDropEvent* event) {
-  const QPointF point = event->position() / Scale();
-  const int qubit = QubitAt(point.y());
-  const int column = ColumnAt(point.x());
-  drop_qubit_ = -1;
-  drop_column_ = -1;
-  update();
-  if (qubit < 0) return;
-  // The new gate goes after the last operation (in program order) drawn
-  // left of the drop point, so it lands where it was dropped.
-  int after = -1;
-  for (const Item& item : items_) {
-    if (item.column < column) after = std::max(after, item.last_operation);
-  }
-  const QString gate = QString::fromUtf8(event->mimeData()->data(kGateMimeType));
-  event->acceptProposedAction();
-  Q_EMIT GateDropped(gate, qubit, after);
-}
-
 void CircuitView::contextMenuEvent(QContextMenuEvent* event) {
   QMenu menu(this);
   QAction* zoom_in = menu.addAction(QStringLiteral("Zoom in"));
@@ -1139,109 +1081,6 @@ void CircuitView::contextMenuEvent(QContextMenuEvent* event) {
   if (chosen == zoom_out) SetZoom(zoom_ / 1.25);
   if (chosen == zoom_reset) SetZoom(1.0);
   if (chosen != nullptr && chosen == remove) Q_EMIT DeleteRequested(selected_operation_);
-}
-
-GatePalette::GatePalette(QWidget* parent) : QListWidget(parent) {
-  setViewMode(QListView::IconMode);
-  setMovement(QListView::Static);
-  setResizeMode(QListView::Adjust);
-  setGridSize(QSize(kPaletteCellWidth, kPaletteCellHeight));
-  setWrapping(true);
-  setFrameShape(QFrame::NoFrame);
-  setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  // Each gate drawn like a box of the diagram.
-  setStyleSheet(QStringLiteral(
-      "QListWidget { background: transparent; }"
-      "QListWidget::item { border: 1px solid #345caa; border-radius: 4px; background: #e8f0fe;"
-      " color: black; padding: 0px; }"
-      "QListWidget::item:hover { background: #fff0be; }"
-      "QListWidget::item:selected { background: #ffd678; color: black; }"));
-  setDragEnabled(true);
-  setDragDropMode(QAbstractItemView::DragOnly);
-  setSelectionMode(QAbstractItemView::SingleSelection);
-  setToolTip(QStringLiteral("Drag a gate onto a wire of the diagram"));
-  const char* const kGates[][2] = {
-      {"H", "Hadamard"},
-      {"X", "Pauli X (NOT)"},
-      {"Y", "Pauli Y"},
-      {"Z", "Pauli Z"},
-      {"S", "Phase π/2"},
-      {"T", "Phase π/4"},
-      {"SX", "√X"},
-      {"RX", "Rotation about x: e^{-iθX/2}"},
-      {"RY", "Rotation about y"},
-      {"RZ", "Rotation about z"},
-      {"P", "Phase gate diag(1, e^{iλ})"},
-      {"CX", "Controlled NOT (control on the wire dropped on)"},
-      {"CZ", "Controlled Z"},
-      {"CP", "Controlled phase"},
-      {"SWAP", "Swap two qubits"},
-      {"RZZ", "Ising coupling e^{-iθZZ/2}"},
-      {"CCX", "Toffoli (two controls)"},
-      {"M", "Measure (collapses the state)"},
-      {"⟨Z⟩", "Expectation value of Z (does not collapse)"},
-      {"⏸", "Pause: inspect the state here"},
-  };
-  for (const auto& [name, description] : kGates) {
-    auto* item = new QListWidgetItem(QString::fromUtf8(name), this);
-    item->setToolTip(QString::fromUtf8(description));
-    item->setTextAlignment(Qt::AlignCenter);
-    item->setData(Qt::UserRole, QString::fromUtf8(name));
-    item->setSizeHint(QSize(kPaletteCellWidth - 6, kPaletteCellHeight - 6));
-  }
-  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  UpdateHeight();
-}
-
-void GatePalette::UpdateHeight() {
-  // Exactly as many rows as the gates need at this width: no empty band,
-  // no scroll bar.
-  const int columns = std::max(1, viewport()->width() / kPaletteCellWidth);
-  const int rows = (count() + columns - 1) / columns;
-  setFixedHeight(rows * kPaletteCellHeight + 2 * frameWidth() + 2);
-}
-
-void GatePalette::resizeEvent(QResizeEvent* event) {
-  QListWidget::resizeEvent(event);
-  UpdateHeight();
-}
-
-QStringList GatePalette::mimeTypes() const { return {QString::fromUtf8(kGateMimeType)}; }
-
-QMimeData* GatePalette::mimeData(const QList<QListWidgetItem*>& items) const {
-  auto* mime = new QMimeData;
-  if (!items.isEmpty()) {
-    mime->setData(kGateMimeType, items.front()->data(Qt::UserRole).toString().toUtf8());
-  }
-  return mime;
-}
-
-QString GatePalette::StatementFor(const QString& gate, const QString& register_name,
-                                  int qubit, int register_size, int register_offset) {
-  auto reference = [&](int index) {
-    return QStringLiteral("%1[%2]").arg(register_name).arg(index);
-  };
-  // Multi-qubit gates take the wires below the drop point, or above it at
-  // the bottom of the register.
-  auto span = [&](int count) {
-    int first = qubit;
-    if (first + count > register_size) first = std::max(0, register_size - count);
-    QStringList references;
-    for (int i = 0; i < count; ++i) references << reference(first + i);
-    return references.join(QStringLiteral(", "));
-  };
-  const QString name = gate.toLower();
-  if (name == "m") return QStringLiteral("measure ") + reference(qubit);
-  if (gate == QStringLiteral("⟨Z⟩")) return QStringLiteral("expect Z%1").arg(register_offset + qubit);
-  if (gate == QStringLiteral("⏸")) return QStringLiteral("pause \"here\"");
-  if (name == "rx" || name == "ry" || name == "rz" || name == "p") {
-    return name + QStringLiteral("(pi/2) ") + reference(qubit);
-  }
-  if (name == "cp" || name == "rzz") return name + QStringLiteral("(pi/2) ") + span(2);
-  if (name == "cx" || name == "cz" || name == "swap") return name + " " + span(2);
-  if (name == "ccx") return name + " " + span(3);
-  return name + " " + reference(qubit);
 }
 
 }  // namespace neqsim::gui

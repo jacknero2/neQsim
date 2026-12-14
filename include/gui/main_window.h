@@ -20,6 +20,7 @@
 
 class QAction;
 class QCheckBox;
+class QHBoxLayout;
 class QSpinBox;
 class QLabel;
 class QScrollArea;
@@ -34,7 +35,6 @@ class AnnealingView;
 class CircuitView;
 class CodeEditor;
 class CompareView;
-class GatePalette;
 class Inspector;
 class ProjectPanel;
 class ResultsView;
@@ -64,13 +64,13 @@ class MainWindow : public QMainWindow {
 
   // Scripted actions for the command line (testing and documentation
   // figures): "step", "spectrum", "watch", "select:<n>", "delete:<n>",
-  // "insert:<gate>:<qubit>:<after>", "schedule:<A>|<B>", "print-text",
+  // "schedule:<A>|<B>", "print-text",
   // "expand" (custom gates), "fold" (loops), "tour" (start it), "tour-next",
   // "start-page", "qubo" (open those dialogs),
   // "reference:<page or search words>", and, to act as a user would:
   // "open:<file>", "new", "tab:<name>", "subtab:<name>", "text:<program>"
   // (\n for new lines), "append:<text>", "undo", "run", "stop",
-  // "convergence", "resize:<w>x<h>", "sort:<table>:<column>",
+  // "run-to-end", "convergence", "resize:<w>x<h>", "sort:<table>:<column>",
   // "drop-bar:<fraction of the diagram's width>",
   // "close-dialog", "shot:<image>" (a screenshot mid-session).
   void PerformAction(const QString& action);
@@ -118,11 +118,12 @@ class MainWindow : public QMainWindow {
   void StartPreview();
   void PreviewFinished();
   void ApplyPreview(const Preview& preview);
+  // Shows only the tabs and tools that `built` has use for.
+  void ApplyContext(const std::shared_ptr<const BuiltExperiment>& built);
 
   // Keeping the file and the views in sync.
   void EditorCursorMoved(SourceLocation location);
   void OperationSelected(int operation);
-  void InsertGate(const QString& gate, int qubit, int after_operation);
   void DeleteOperation(int operation);
   void ApplyScheduleEdit(const QString& driver, const QString& problem);
   // Start and end positions of the whole statement that starts at `position`.
@@ -193,7 +194,6 @@ class MainWindow : public QMainWindow {
   // Widgets.
   CodeEditor* editor_;
   QTabWidget* tabs_;
-  GatePalette* palette_;
   QCheckBox* expand_box_;
   QCheckBox* fold_box_;
   QSpinBox* anneal_stops_;  // Stops per anneal while stepping.
@@ -201,7 +201,9 @@ class MainWindow : public QMainWindow {
   bool was_in_anneal_ = false;              // The last stop was inside an anneal.
   QScrollArea* diagram_scroll_;
   QSplitter* circuit_splitter_;
-  StateView* stepped_state_;  // Under the diagram while stepping.
+  QWidget* stepping_panel_;   // Under the diagram while stepping.
+  QHBoxLayout* stepping_bar_;  // Its controls: next pause, run to the end, stop.
+  StateView* stepped_state_;  // Its state at each stop.
   CircuitView* circuit_;
   Inspector* inspector_;
   AnnealingView* annealing_;
@@ -219,6 +221,7 @@ class MainWindow : public QMainWindow {
   QAction* run_action_;
   QAction* step_action_;
   QAction* stop_action_;
+  QAction* run_to_end_action_;
   QAction* convergence_action_;
   QAction* automatic_action_ = nullptr;
   QAction* expand_action_;

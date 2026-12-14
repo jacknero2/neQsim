@@ -33,6 +33,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
 #include <QSvgGenerator>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -208,8 +209,6 @@ void MainWindow::BuildLayout() {
   auto* circuit_layout = new QVBoxLayout(circuit_page);
   circuit_layout->setContentsMargins(4, 4, 4, 4);
   circuit_layout->setSpacing(4);
-  palette_ = new GatePalette(circuit_page);
-  circuit_layout->addWidget(palette_);
   auto* diagram_bar = new QHBoxLayout;
   diagram_bar->setContentsMargins(2, 0, 2, 0);
   expand_box_ = new QCheckBox(QStringLiteral("Expand custom gates"), circuit_page);
@@ -246,10 +245,20 @@ void MainWindow::BuildLayout() {
   diagram_scroll_->setWidgetResizable(true);
   diagram_scroll_->setBackgroundRole(QPalette::Base);
   circuit_splitter_->addWidget(diagram_scroll_);
-  stepped_state_ = new StateView(circuit_splitter_);
+  // While stepping: its controls, then the state at the stop, under the
+  // diagram (the green bar marks where that is).
+  stepping_panel_ = new QWidget(circuit_splitter_);
+  auto* stepping_layout = new QVBoxLayout(stepping_panel_);
+  stepping_layout->setContentsMargins(0, 4, 0, 0);
+  stepping_layout->setSpacing(2);
+  stepping_bar_ = new QHBoxLayout;
+  stepping_bar_->setContentsMargins(2, 0, 2, 0);
+  stepping_layout->addLayout(stepping_bar_);
+  stepped_state_ = new StateView(stepping_panel_);
   stepped_state_->ShowPage(QStringLiteral("Probabilities"));
-  stepped_state_->hide();
-  circuit_splitter_->addWidget(stepped_state_);
+  stepping_layout->addWidget(stepped_state_, 1);
+  stepping_panel_->hide();
+  circuit_splitter_->addWidget(stepping_panel_);
   circuit_splitter_->setStretchFactor(0, 1);
   circuit_splitter_->setStretchFactor(1, 1);
   circuit_layout->addWidget(circuit_splitter_, 1);
@@ -278,7 +287,7 @@ void MainWindow::BuildLayout() {
   project_dock->setObjectName(QStringLiteral("project"));
   project_dock->setWidget(project_);
   // The side panels keep a usable width however the window is divided.
-  project_->setMinimumWidth(CharacterWidths(project_, 16));
+  project_->setMinimumWidth(CharacterWidths(project_, 20));
   addDockWidget(Qt::LeftDockWidgetArea, project_dock);
 
   inspector_ = new Inspector(this);
@@ -373,12 +382,20 @@ void MainWindow::BuildActions() {
   run_action_ = run->addAction(QStringLiteral("&Run"), this, &MainWindow::Run);
   run_action_->setShortcut(Qt::Key_F5);
   run_action_->setToolTip(QStringLiteral("Run every sweep point (F5)"));
-  step_action_ = run->addAction(QStringLiteral("&Step to next pause"), this, &MainWindow::Step);
+  step_action_ = run->addAction(QStringLiteral("&Step"), this, &MainWindow::Step);
   step_action_->setShortcut(Qt::Key_F10);
   step_action_->setToolTip(QStringLiteral("Run the first sweep point up to the next pause and show "
                                           "its state (F10)"));
+  run_to_end_action_ = run->addAction(QStringLiteral("Run to the &end"), this, [this] {
+    // Finish the stepped run: the green bar dragged past the last operation.
+    if (!preview_ || !preview_->built || !preview_->built->simulator) return;
+    StepTo(preview_->built->simulator->number_of_operations());
+  });
+  run_to_end_action_->setIcon(style()->standardIcon(QStyle::SP_MediaSeekForward));
+  run_to_end_action_->setToolTip(QStringLiteral("Run the rest of the program without stopping"));
   stop_action_ = run->addAction(QStringLiteral("S&top"), this, &MainWindow::Stop);
   stop_action_->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F5));
+  stop_action_->setToolTip(QStringLiteral("Stop the run, or stop stepping (Shift+F5)"));
   automatic_action_ = run->addAction(QStringLiteral("Run &automatically after changes"));
   automatic_action_->setCheckable(true);
   automatic_action_->setChecked(QSettings().value(QStringLiteral("run/automatic"), true).toBool());
@@ -514,33 +531,59 @@ void MainWindow::BuildActions() {
     dialog.exec();
   });
 
+  // The toolbar: the file, then running it. Icons from the desktop's
+  // theme, or Qt's own where the desktop has none (i3 and the like).
   QToolBar* toolbar = addToolBar(QStringLiteral("Main"));
   toolbar->setObjectName(QStringLiteral("toolbar"));
+  toolbar->setMovable(false);
   toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  new_action->setIcon(QIcon::fromTheme(QStringLiteral("document-new")));
-  open_action->setIcon(QIcon::fromTheme(QStringLiteral("document-open")));
-  save_action->setIcon(QIcon::fromTheme(QStringLiteral("document-save")));
-  run_action_->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-start")));
-  step_action_->setIcon(QIcon::fromTheme(QStringLiteral("media-skip-forward")));
-  stop_action_->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-stop")));
+  auto icon = [this](const char* theme_name, QStyle::StandardPixmap fallback) {
+    return QIcon::fromTheme(QString::fromLatin1(theme_name), style()->standardIcon(fallback));
+  };
+  new_action->setIcon(icon("document-new", QStyle::SP_FileIcon));
+  open_action->setIcon(icon("document-open", QStyle::SP_DialogOpenButton));
+  save_action->setIcon(icon("document-save", QStyle::SP_DialogSaveButton));
+  run_action_->setIcon(icon("media-playback-start", QStyle::SP_MediaPlay));
+  step_action_->setIcon(icon("media-skip-forward", QStyle::SP_MediaSkipForward));
+  stop_action_->setIcon(icon("media-playback-stop", QStyle::SP_MediaStop));
   toolbar->addAction(new_action);
   toolbar->addAction(open_action);
   toolbar->addAction(save_action);
   toolbar->addSeparator();
   toolbar->addAction(run_action_);
   toolbar->addAction(step_action_);
-  anneal_stops_ = new QSpinBox(toolbar);
+  toolbar->addAction(stop_action_);
+  // Stops per anneal: only for programs with an anneal (ApplyPreview).
+  auto* stops_box = new QWidget(toolbar);
+  auto* stops_layout = new QHBoxLayout(stops_box);
+  stops_layout->setContentsMargins(8, 0, 4, 0);
+  stops_layout->setSpacing(4);
+  auto* stops_label = new QLabel(QStringLiteral("Anneal stops"), stops_box);
+  stops_layout->addWidget(stops_label);
+  anneal_stops_ = new QSpinBox(stops_box);
   anneal_stops_->setRange(2, 100);
   anneal_stops_->setValue(QSettings().value(QStringLiteral("stepping/anneal_stops"), 10).toInt());
-  anneal_stops_->setSuffix(QStringLiteral(" stops per anneal"));
   anneal_stops_->setToolTip(QStringLiteral(
       "While stepping, an anneal stops this many times, evenly spaced in s, so you can watch "
       "it progress. An anneal with pause_every in the file stops where that says instead."));
+  stops_label->setToolTip(anneal_stops_->toolTip());
+  stops_layout->addWidget(anneal_stops_);
   connect(anneal_stops_, &QSpinBox::valueChanged, this,
           [](int value) { QSettings().setValue(QStringLiteral("stepping/anneal_stops"), value); });
-  anneal_stops_action_ = toolbar->addWidget(anneal_stops_);
-  toolbar->addAction(stop_action_);
-  toolbar->addAction(convergence_action_);
+  anneal_stops_action_ = toolbar->addWidget(stops_box);
+
+  // The stepping panel's own controls: the same actions, where the eye is.
+  auto add_step_button = [this](QAction* action) {
+    auto* button = new QToolButton(stepping_panel_);
+    button->setDefaultAction(action);
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setAutoRaise(true);
+    stepping_bar_->addWidget(button);
+  };
+  add_step_button(step_action_);
+  add_step_button(run_to_end_action_);
+  add_step_button(stop_action_);
+  stepping_bar_->addStretch(1);
 
   connect(stop_button_, &QToolButton::clicked, this, &MainWindow::Stop);
   UpdateRecentMenu();
@@ -553,7 +596,6 @@ void MainWindow::ConnectSignals() {
   connect(preview_watcher_, &QFutureWatcher<Preview>::finished, this, &MainWindow::PreviewFinished);
 
   connect(circuit_, &CircuitView::OperationSelected, this, &MainWindow::OperationSelected);
-  connect(circuit_, &CircuitView::GateDropped, this, &MainWindow::InsertGate);
   connect(circuit_, &CircuitView::DeleteRequested, this, &MainWindow::DeleteOperation);
   connect(circuit_, &CircuitView::ExecutionMarkerDragged, this, &MainWindow::StepTo);
   connect(inspector_, &Inspector::LocationClicked, editor_, &CodeEditor::GoTo);
@@ -854,7 +896,8 @@ void MainWindow::ApplyPreview(const Preview& preview) {
     }
   }
   circuit_->SetStale(stale ? first_error : QString());
-  if (anneal_stops_action_) anneal_stops_action_->setVisible(preview.built && preview.built->schedule);
+  if (anneal_stops_action_) anneal_stops_action_->setVisible(shown && shown->schedule);
+  ApplyContext(shown);
   inspector_->SetExperiment(preview.built, preview.points.size(),
                             preview.experiment && preview.experiment->settings.seed.has_value());
   inspector_->ShowOperation(circuit_->selected_operation());
@@ -895,6 +938,28 @@ void MainWindow::ApplyPreview(const Preview& preview) {
   } else if (!preview.built) {
     estimate_label_->clear();
   }
+}
+
+void MainWindow::ApplyContext(const std::shared_ptr<const BuiltExperiment>& built) {
+  if (!built) return;  // Nothing read yet: keep what is shown.
+  // Only what this program has: the Annealing tab for a problem or an
+  // anneal, and the diagram's options for custom gates and loops.
+  bool custom_gates = false;
+  for (const OperationOrigin& origin : built->origins) {
+    custom_gates = custom_gates || !origin.parts.empty();
+  }
+  const bool annealing = built->problem || built->schedule;
+  for (int i = 0; i < tabs_->count(); ++i) {
+    if (tabs_->tabText(i) != QStringLiteral("Annealing")) continue;
+    tabs_->setTabEnabled(i, annealing);
+    tabs_->setTabToolTip(i, annealing ? QStringLiteral("The problem, its schedule and spectrum")
+                                      : QStringLiteral("This program has no problem or anneal. Add "
+                                                       "one (see anneal(5), F1) to use this tab."));
+  }
+  expand_box_->setEnabled(custom_gates);
+  expand_action_->setEnabled(custom_gates);
+  fold_box_->setEnabled(!built->loops.empty());
+  fold_action_->setEnabled(!built->loops.empty());
 }
 
 // ---------------------------------------------------------------- syncing
@@ -967,73 +1032,6 @@ std::vector<QString> MainWindow::QubitNames() const {
     }
   }
   return names;
-}
-
-void MainWindow::InsertGate(const QString& gate, int qubit, int after_operation) {
-  if (!preview_ || !preview_->built) return;
-  const BuiltExperiment& built = *preview_->built;
-  // The register and index within it.
-  QString register_name = QStringLiteral("q");
-  int register_size = built.simulator->number_of_qubits();
-  int register_offset = 0;
-  int offset = qubit;
-  for (const auto& [name, size] : built.registers) {
-    if (offset < size) {
-      register_name = QString::fromStdString(name);
-      register_size = size;
-      break;
-    }
-    offset -= size;
-    register_offset += size;
-  }
-  const QString statement =
-      GatePalette::StatementFor(gate, register_name, offset, register_size, register_offset);
-
-  const QString text = editor_->toPlainText();
-  QTextCursor cursor(editor_->document());
-  int insert_at = -1;
-  QString insertion;
-  const bool after_anneal = after_operation >= 0 &&
-                            after_operation < static_cast<int>(built.origins.size()) &&
-                            built.origins[static_cast<std::size_t>(after_operation)].from_anneal;
-  if (after_operation >= 0 && !after_anneal) {
-    // After the statement that built that operation, at the circuit
-    // block's own level (not inside a loop or gate definition).
-    const OperationOrigin& origin = built.origins[static_cast<std::size_t>(after_operation)];
-    int position = StatementExtent(editor_->PositionOf(origin.location)).second;
-    const int circuit_start = static_cast<int>(text.lastIndexOf(
-        QRegularExpression(QStringLiteral("\\bcircuit\\s*\\{")), position));
-    const int base_depth = circuit_start >= 0 ? BraceDepth(text, circuit_start) + 1 : 1;
-    while (BraceDepth(text, position) > base_depth) {
-      const int close = static_cast<int>(text.indexOf('}', position));
-      if (close < 0) break;
-      position = close + 1;
-    }
-    const QTextBlock block = editor_->document()->findBlock(std::max(0, position - 1));
-    insert_at = position;
-    insertion = '\n' + Indentation(block.text()) + statement;
-  } else if (after_anneal) {
-    const OperationOrigin& origin = built.origins[static_cast<std::size_t>(after_operation)];
-    const int anneal = editor_->PositionOf(origin.location);
-    insert_at = EndOfBlock(text, static_cast<int>(text.indexOf('{', anneal)) + 1);
-    insertion = QStringLiteral("\n\ncircuit {\n  ") + statement + QStringLiteral("\n}");
-  } else {
-    const QRegularExpressionMatch match =
-        QRegularExpression(QStringLiteral("\\bcircuit\\s*\\{")).match(text);
-    if (match.hasMatch()) {
-      insert_at = static_cast<int>(match.capturedEnd());
-      insertion = QStringLiteral("\n  ") + statement;
-    } else {
-      insert_at = static_cast<int>(text.size());
-      insertion = QStringLiteral("\ncircuit {\n  ") + statement + QStringLiteral("\n}\n");
-    }
-  }
-  cursor.setPosition(insert_at);
-  cursor.beginEditBlock();
-  cursor.insertText(insertion);
-  cursor.endEditBlock();
-  editor_->setTextCursor(cursor);
-  statusBar()->showMessage(QStringLiteral("Added: %1").arg(statement), 3000);
 }
 
 void MainWindow::DeleteOperation(int operation) {
@@ -1114,8 +1112,9 @@ void MainWindow::UpdateRunActions() {
   const bool ready = preview_ && preview_->built && !preview_->HasErrors();
   run_action_->setEnabled(!busy && ready);
   step_action_->setEnabled(!busy && (ready || controller_->stepping()));
-  step_action_->setText(controller_->stepping() ? QStringLiteral("&Step to next pause")
-                                                : QStringLiteral("&Step through"));
+  step_action_->setText(controller_->stepping() ? QStringLiteral("&Next pause")
+                                                : QStringLiteral("&Step"));
+  run_to_end_action_->setEnabled(!busy && controller_->stepping());
   stop_action_->setEnabled(busy || controller_->stepping());
   convergence_action_->setEnabled(!busy && ready);
 }
@@ -1415,14 +1414,14 @@ void MainWindow::ShowSteppedState(const quantum::QuantumState& state, const QStr
                                   bool continue_trail) {
   state_->SetState(state, caption, QubitNames(), continue_trail);
   stepped_state_->SetState(state, caption, QubitNames(), continue_trail);
-  if (!stepped_state_->isVisible()) {
-    stepped_state_->show();
+  if (!stepping_panel_->isVisible()) {
+    stepping_panel_->show();
     const int total = circuit_splitter_->height();
     circuit_splitter_->setSizes({total * 11 / 20, total * 9 / 20});
   }
 }
 
-void MainWindow::HideSteppedState() { stepped_state_->hide(); }
+void MainWindow::HideSteppedState() { stepping_panel_->hide(); }
 
 void MainWindow::RunFailed(const QString& message, SourceLocation location) {
   if (automatic_run_) {
@@ -1476,6 +1475,7 @@ void MainWindow::PerformAction(const QString& action) {
     annealing_->ShowSubTab(argument);
     state_->ShowPage(argument);
     stepped_state_->ShowPage(argument);
+    results_->ShowPage(argument);
   } else if (action.startsWith(QStringLiteral("text:"))) {
     editor_->setPlainText(QString(argument).replace(QStringLiteral("\\n"), QStringLiteral("\n")));
   } else if (action.startsWith(QStringLiteral("append:"))) {
@@ -1515,6 +1515,8 @@ void MainWindow::PerformAction(const QString& action) {
       widget->grab().save(info.path() + "/" + info.completeBaseName() + QStringLiteral("-%1.").arg(number++) +
                           info.suffix());
     }
+  } else if (action == QStringLiteral("run-to-end")) {
+    run_to_end_action_->trigger();
   } else if (action == QStringLiteral("step")) {
     Step();
   } else if (action == QStringLiteral("spectrum")) {
@@ -1525,10 +1527,6 @@ void MainWindow::PerformAction(const QString& action) {
     ShowTab(QStringLiteral("Annealing"));
     annealing_->ShowSubTab(QStringLiteral("Watch"));
     WatchAnneal(50);
-  } else if (action.startsWith(QStringLiteral("insert:"))) {
-    // insert:<gate>:<qubit>:<after operation>
-    const QStringList parts = action.split(':');
-    if (parts.size() == 4) InsertGate(parts[1], parts[2].toInt(), parts[3].toInt());
   } else if (action.startsWith(QStringLiteral("delete:"))) {
     DeleteOperation(action.mid(7).toInt());
   } else if (action.startsWith(QStringLiteral("schedule:"))) {
@@ -1583,7 +1581,7 @@ void MainWindow::ShowReference(const QString& page) {
         shown = reference_->ShowPage(found->Title());
       }
       if (!shown) shown = reference_->ShowPage(QStringLiteral("editor(1)"));
-    } else if (circuit_->hasFocus() || palette_->hasFocus()) {
+    } else if (circuit_->hasFocus()) {
       shown = reference_->ShowPage(QStringLiteral("circuit(1)"));
     } else if (inspector_->hasFocus()) {
       shown = reference_->ShowPage(QStringLiteral("inspector(1)"));
@@ -1773,13 +1771,6 @@ void MainWindow::StartTour() {
        [this] { return static_cast<QWidget*>(diagram_scroll_); },
        [this] { ShowTab(QStringLiteral("Circuit")); }});
   steps.push_back(
-      {QStringLiteral("Adding gates"),
-       QStringLiteral(
-           "Drag a gate from here onto a wire. The statement is written into the file at that "
-           "point (Undo takes it out). Hover over a gate to see what it does."),
-       [this] { return static_cast<QWidget*>(palette_); },
-       nullptr});
-  steps.push_back(
       {QStringLiteral("Custom gates"),
        QStringLiteral(
            "A gate you define yourself (<code>gate oracle a, b, c { ... }</code>, as in the "
@@ -1816,11 +1807,11 @@ void MainWindow::StartTour() {
   steps.push_back(
       {QStringLiteral("Stepping through"),
        QStringLiteral(
-           "<b>Step through</b> (F10) runs to the next pause and stops. The green line on the "
+           "<b>Step</b> (F10) runs to the next pause and stops. The green line on the "
            "diagram marks how far the run has got; the panel below shows the state there.<p>"
-           "Press <b>F10</b> again to go on to the next pause, and watch the probabilities "
-           "change. <b>Stop</b> ends stepping. You stay on this tab; the State tab has the "
-           "same views full size."),
+           "Press <b>Next pause</b> (F10) to go on, and watch the probabilities change, or "
+           "<b>Run to the end</b>. <b>Stop</b> ends stepping. The buttons are on the panel "
+           "itself; you stay on this tab, and the State tab has the same views full size."),
        [this] { return static_cast<QWidget*>(circuit_splitter_); },
        [this] {
          ShowTab(QStringLiteral("Circuit"));

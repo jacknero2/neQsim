@@ -1,5 +1,5 @@
 NAME
-    circuit - the circuit diagram and the gate palette
+    circuit - the circuit diagram
 
 DESCRIPTION
     The Circuit tab draws the circuit exactly as it will run. Each wire is
@@ -30,10 +30,8 @@ DESCRIPTION
         Click a gate to select it: the Inspector shows it (inspector(1))
         and the editor highlights its statement. Escape deselects.
     Adding gates
-        Drag a gate from the palette above the diagram onto a wire. The
-        statement is written into the file after the operations drawn to
-        the left of the drop point; multi-qubit gates take the wires below.
-        Hover over a palette gate to see what it is.
+        Write them in the file (editor(1)); the diagram follows as you
+        type. The file is the one description of the program.
     Removing gates
         Select a gate and press Delete, or right-click it: its statement is
         removed from the file. Ctrl+Z restores it.

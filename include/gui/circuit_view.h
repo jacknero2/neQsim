@@ -12,15 +12,11 @@
 #include <set>
 #include <vector>
 
-#include <QListWidget>
 #include <QWidget>
 
 #include "app/builder.h"
 
 namespace neqsim::gui {
-
-// MIME type of a gate dragged from the palette; the data is its name.
-inline constexpr char kGateMimeType[] = "application/x-neqsim-gate";
 
 class CircuitView : public QWidget {
   Q_OBJECT
@@ -71,9 +67,6 @@ class CircuitView : public QWidget {
 
  Q_SIGNALS:
   void OperationSelected(int operation);  // -1: nothing selected.
-  // A palette gate dropped on `qubit`, to go after `after_operation`
-  // (-1: before every operation).
-  void GateDropped(const QString& gate, int qubit, int after_operation);
   void DeleteRequested(int operation);
   // The green bar dropped: run until every operation before
   // `next_operation` has run.
@@ -87,10 +80,6 @@ class CircuitView : public QWidget {
   void keyPressEvent(QKeyEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
   void resizeEvent(QResizeEvent* event) override;
-  void dragEnterEvent(QDragEnterEvent* event) override;
-  void dragMoveEvent(QDragMoveEvent* event) override;
-  void dragLeaveEvent(QDragLeaveEvent* event) override;
-  void dropEvent(QDropEvent* event) override;
   void contextMenuEvent(QContextMenuEvent* event) override;
 
  private:
@@ -190,33 +179,6 @@ class CircuitView : public QWidget {
   // else -1; and the passes of the folded loop it belongs to, else 0.
   std::vector<int> pause_number_;
   std::vector<int> folded_passes_;
-  // Drop preview: wire and column under the dragged gate.
-  int drop_qubit_ = -1;
-  int drop_column_ = -1;
-};
-
-// The palette of gates to drag into the diagram.
-class GatePalette : public QListWidget {
-  Q_OBJECT
-
- public:
-  explicit GatePalette(QWidget* parent = nullptr);
-
-  // The line written into the file for `gate` dropped on qubit `qubit`
-  // (0-based within the register) of a register `register_name` with
-  // `register_size` qubits that starts at qubit `register_offset` of the
-  // whole register (for `expect`, which uses global indices). Multi-qubit
-  // gates take the next qubits down.
-  static QString StatementFor(const QString& gate, const QString& register_name,
-                              int qubit, int register_size, int register_offset);
-
- protected:
-  QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override;
-  QStringList mimeTypes() const override;
-  void resizeEvent(QResizeEvent* event) override;
-
- private:
-  void UpdateHeight();
 };
 
 }  // namespace neqsim::gui
