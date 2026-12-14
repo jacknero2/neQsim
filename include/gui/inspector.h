@@ -47,6 +47,8 @@ class Inspector : public QTextBrowser {
   // The problem Hamiltonian: its general form, then its couplings, fields
   // and constant, typeset.
   QString ProblemHtml(const quantum::IsingProblem& problem) const;
+  // The width formulas are fitted to: the panel's, less its margins.
+  int MathWidth() const;
   // A formula, as an image in this document fitted to its width.
   QString Math(const QString& latex) const;
   // A matrix on an even grid, as an image in this document.

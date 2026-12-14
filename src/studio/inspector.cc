@@ -90,9 +90,10 @@ QString PiMultiple(double value) {
 }
 
 // Terms of one kind grouped by coefficient, largest magnitude first:
-// "0.5 (Z_0 Z_1 + Z_1 Z_2 + ...)", a few terms to a line.
-QStringList GroupedTermLines(const std::vector<std::pair<double, QString>>& terms) {
-  constexpr int kTermsPerLine = 4;
+// "0.5 (Z_0 Z_1 + Z_1 Z_2 + ...)", `terms_per_line` terms to a line.
+QStringList GroupedTermLines(const std::vector<std::pair<double, QString>>& terms,
+                             int terms_per_line) {
+  const int kTermsPerLine = terms_per_line;
   std::vector<double> coefficients;
   for (const auto& [coefficient, text] : terms) {
     if (std::find(coefficients.begin(), coefficients.end(), coefficient) == coefficients.end()) {
@@ -296,8 +297,10 @@ QString Inspector::HamiltonianText(const quantum::IsingProblem& problem,
   return text.isEmpty() ? QStringLiteral("0") : text;
 }
 
+int Inspector::MathWidth() const { return std::max(120, viewport()->width() - 24); }
+
 QString Inspector::Math(const QString& latex) const {
-  return MathImageHtml(document(), latex, 12.0, std::max(120, viewport()->width() - 24));
+  return MathImageHtml(document(), latex, 12.0, MathWidth());
 }
 
 QString Inspector::MatrixImage(const quantum::Matrix& matrix) const {
@@ -310,7 +313,7 @@ QString Inspector::MatrixImage(const quantum::Matrix& matrix) const {
       faint[row].push_back(std::abs(value) < 5e-13);
     }
   }
-  return MatrixImageHtml(document(), entries, faint, 11.0, std::max(120, viewport()->width() - 24));
+  return MatrixImageHtml(document(), entries, faint, 11.0, MathWidth());
 }
 
 QString Inspector::ProblemHtml(const quantum::IsingProblem& problem) const {
@@ -335,7 +338,19 @@ QString Inspector::ProblemHtml(const quantum::IsingProblem& problem) const {
       html += QStringLiteral("<p style='color:#777'>none</p>");
       return;
     }
-    for (const QString& line : GroupedTermLines(terms)) {
+    // As many terms to a line as fit the panel's width (formulas shrink
+    // to at most 80% before a line is split further).
+    QStringList lines;
+    for (int per_line = 4; per_line >= 1; --per_line) {
+      lines = GroupedTermLines(terms, per_line);
+      double widest = 0.0;
+      for (const QString& line : lines) {
+        const QImage image = RenderMath(line, 12.0);
+        widest = std::max(widest, image.width() / image.devicePixelRatio());
+      }
+      if (widest * 0.8 <= MathWidth()) break;
+    }
+    for (const QString& line : lines) {
       html += QStringLiteral("<p style='margin-left:10px'>%1</p>").arg(Math(line));
     }
   };
@@ -363,7 +378,7 @@ QString Inspector::SummaryHtml() const {
   const quantum::QuantumSimulator& simulator = *built_->simulator;
   QString html = QStringLiteral("<h3>Program</h3><table cellpadding='2'>");
   auto row = [&](const QString& name, const QString& value) {
-    html += QStringLiteral("<tr><td style='color:#555'>%1</td><td>%2</td></tr>")
+    html += QStringLiteral("<tr><td style='color:#555' nowrap>%1</td><td>%2</td></tr>")
                 .arg(name, value);
   };
   row(QStringLiteral("Qubits"), QString::number(simulator.number_of_qubits()));
@@ -385,7 +400,7 @@ QString Inspector::SummaryHtml() const {
     row(QStringLiteral("Pauses"), QString::number(built_->pause_labels.size()));
   }
   if (built_->shots > 0) {
-    row(QStringLiteral("Final measurement"),
+    row(QStringLiteral("Measured"),
         QStringLiteral("%1 qubits, %2 shots")
             .arg(built_->final_measure_qubits.size())
             .arg(built_->shots));
@@ -413,11 +428,12 @@ QString Inspector::SummaryHtml() const {
     html += ProblemHtml(problem);
     if (built_->schedule) {
       const quantum::AnnealingSchedule& schedule = *built_->schedule;
-      html += QStringLiteral("<h4>Anneal</h4><p>%1</p><p>%2</p>")
-                  .arg(MathImageHtml(document(),
-                                     QStringLiteral("H(s) = A(s)\\,H_D + B(s)\\,H_P")),
-                       MathImageHtml(document(),
-                                     QStringLiteral("H_D = -\\sum_i X_i, \\quad s = t/T")));
+      // One short formula to a line, so they fit a narrow panel.
+      html += QStringLiteral("<h4>Anneal</h4><p>%1<br>%2</p><p>%3</p><p>%4</p>")
+                  .arg(Math(QStringLiteral("H(s) = A(s)\\,H_D")),
+                       Math(QStringLiteral("\\qquad\\; + B(s)\\,H_P")),
+                       Math(QStringLiteral("H_D = -\\sum_i X_i")),
+                       Math(QStringLiteral("s = t/T")));
       html += QStringLiteral("<p>T = %1, %2 steps, Δt = %3, %4-order Trotter splitting</p>")
                   .arg(schedule.total_time)
                   .arg(schedule.number_of_steps)
