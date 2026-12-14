@@ -35,6 +35,9 @@ class ResultsView : public QWidget {
                   const QString& provenance, const QString& record_directory);
   std::shared_ptr<const ExperimentResults> results() const { return results_; }
 
+  // Shows the sub-tab named `name` ("Plot", "Counts", ...), if there is one.
+  void ShowPage(const QString& name);
+
   // Starts counting runs from 1 again (a different file was opened).
   void ResetRunCount() { run_number_ = 0; }
 
@@ -58,6 +61,7 @@ class ResultsView : public QWidget {
   QLabel* summary_;
   QTableWidget* table_;
   QTabWidget* tabs_;
+  QWidget* plot_page_;
   QComboBox* x_choice_;
   QComboBox* y_choice_;
   QComboBox* group_choice_;

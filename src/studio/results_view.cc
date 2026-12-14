@@ -116,6 +116,7 @@ ResultsView::ResultsView(QWidget* parent) : QWidget(parent) {
 
   // Plot of a metric against a sweep variable.
   auto* plot_page = new QWidget(this);
+  plot_page_ = plot_page;
   auto* plot_layout = new QVBoxLayout(plot_page);
   plot_layout->setContentsMargins(0, 0, 0, 0);
   auto* choices = new QHBoxLayout;
@@ -207,15 +208,6 @@ void ResultsView::SetResults(std::shared_ptr<const ExperimentResults> results,
   FillTable();
   FillChoices();
   UpdatePlot();
-  // A plot of one point says nothing; show its counts instead.
-  const bool sampled = !results_->points.empty() && results_->points.back().shots > 0;
-  if (results_->points.size() > 1) {
-    tabs_->setCurrentIndex(0);
-  } else if (sampled) {
-    tabs_->setCurrentWidget(counts_);
-  } else {
-    tabs_->setCurrentWidget(measurements_);
-  }
   if (!results_->points.empty()) {
     // The last point, wherever sorting put its row.
     const int last = static_cast<int>(results_->points.size()) - 1;
@@ -223,6 +215,33 @@ void ResultsView::SetResults(std::shared_ptr<const ExperimentResults> results,
       if (table_->item(row, 0)->data(kRowDataRole).toInt() == last) table_->setCurrentCell(row, 0);
     }
     ShowPoint(last);
+  }
+  // Only the pages that have something to show can be opened: a plot of
+  // one point says nothing, and a run without shots has no counts.
+  bool sampled = false;
+  for (const PointResult& point : results_->points) sampled = sampled || point.shots > 0;
+  const bool sweep = results_->points.size() > 1;
+  const bool measured = measurements_->rowCount() > 0;
+  auto enable = [this](QWidget* page, bool on, const QString& why) {
+    const int index = tabs_->indexOf(page);
+    tabs_->setTabEnabled(index, on);
+    tabs_->setTabToolTip(index, on ? QString() : why);
+  };
+  enable(plot_page_, sweep,
+         QStringLiteral("One sweep point: nothing to plot against. Add a sweep, such as "
+                        "sweep theta in [0:0.25:3.14], to plot a metric against it."));
+  enable(counts_, sampled,
+         QStringLiteral("No sampled measurement: add measure q shots 1000 to count outcomes."));
+  enable(measurements_, measured,
+         QStringLiteral("No measure, expect or observe statements in the program."));
+  tabs_->setCurrentWidget(sweep ? plot_page_ : sampled ? counts_ : measured
+                                                ? static_cast<QWidget*>(measurements_)
+                                                : static_cast<QWidget*>(diagnostics_));
+}
+
+void ResultsView::ShowPage(const QString& name) {
+  for (int i = 0; i < tabs_->count(); ++i) {
+    if (tabs_->tabText(i) == name) tabs_->setCurrentIndex(i);
   }
 }
 
@@ -234,26 +253,41 @@ void ResultsView::FillTable() {
     return;
   }
   const PointResult& first = results_->points.front();
+  // Sweep variables, then the program's own metrics, then the run's
+  // diagnostics (norm drift, time, seed), greyed: what was asked for comes
+  // first.
+  auto diagnostic = [](const std::string& name) { return name == "norm_drift" || name == "seconds"; };
+  std::vector<std::size_t> metric_order;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (std::size_t i = 0; i < first.metrics.size(); ++i) {
+      if (diagnostic(first.metrics[i].first) == (pass == 1)) metric_order.push_back(i);
+    }
+  }
   QStringList headers;
   for (const auto& [name, value] : first.point) headers << QString::fromStdString(name);
+  for (std::size_t i : metric_order) headers << QString::fromStdString(first.metrics[i].first);
   headers << QStringLiteral("seed");
-  for (const auto& [name, value] : first.metrics) headers << QString::fromStdString(name);
   table_->setColumnCount(static_cast<int>(headers.size()));
   table_->setHorizontalHeaderLabels(headers);
   const int sweep_columns = static_cast<int>(first.point.size());
-  for (int column = sweep_columns + 1; column < static_cast<int>(headers.size()); ++column) {
-    table_->horizontalHeaderItem(column)->setToolTip(
-        MetricTooltip(first.metrics[static_cast<std::size_t>(column - sweep_columns - 1)].first));
+  for (std::size_t k = 0; k < metric_order.size(); ++k) {
+    table_->horizontalHeaderItem(sweep_columns + static_cast<int>(k))
+        ->setToolTip(MetricTooltip(first.metrics[metric_order[k]].first));
   }
+  table_->horizontalHeaderItem(static_cast<int>(headers.size()) - 1)
+      ->setToolTip(QStringLiteral("The random seed of this point: rerunning with it gives the "
+                                  "same samples."));
+  const QColor faint(120, 120, 120);
   table_->setRowCount(static_cast<int>(results_->points.size()));
   for (std::size_t row = 0; row < results_->points.size(); ++row) {
     const PointResult& point = results_->points[row];
     int column = 0;
     const int r = static_cast<int>(row);
     for (const auto& entry : point.point) table_->setItem(r, column++, Cell(Value(entry.second)));
-    table_->setItem(r, column++, Cell(QString::number(point.diagnostics.seed)));
-    for (const auto& entry : point.metrics) {
+    for (std::size_t i : metric_order) {
+      const auto& entry = point.metrics[i];
       QTableWidgetItem* item = Cell(Value(entry.second));
+      if (diagnostic(entry.first)) item->setForeground(faint);
       if (entry.first == "norm_drift" && entry.second > 1e-10) {
         item->setForeground(QColor(198, 40, 40));
         item->setToolTip(QStringLiteral("The norm drifted by more than 1e-10: rounding is "
@@ -261,6 +295,9 @@ void ResultsView::FillTable() {
       }
       table_->setItem(r, column++, item);
     }
+    QTableWidgetItem* seed = Cell(QString::number(point.diagnostics.seed));
+    seed->setForeground(faint);
+    table_->setItem(r, column++, seed);
   }
   for (int row = 0; row < table_->rowCount(); ++row) {
     table_->item(row, 0)->setData(kRowDataRole, row);  // The sweep point.
@@ -296,9 +333,13 @@ void ResultsView::FillChoices() {
       y_choice_->addItem(QString::fromStdString(name));
       y_choice_->setItemData(y_choice_->count() - 1, MetricTooltip(name), Qt::ToolTipRole);
     }
-    // Start with the first reported metric that is not a timing.
-    const int preferred = y_choice_->findText(
-        first.anneal ? QStringLiteral("success_probability") : QString());
+    // Start with the success probability of an anneal, else the first
+    // metric the program asked for (not the run's norm drift or time).
+    int preferred = first.anneal ? y_choice_->findText(QStringLiteral("success_probability")) : -1;
+    for (int i = 0; preferred < 0 && i < y_choice_->count(); ++i) {
+      const QString name = y_choice_->itemText(i);
+      if (name != QStringLiteral("norm_drift") && name != QStringLiteral("seconds")) preferred = i;
+    }
     if (preferred >= 0) y_choice_->setCurrentIndex(preferred);
   }
   for (QComboBox* box : {x_choice_, y_choice_, group_choice_}) box->blockSignals(false);
