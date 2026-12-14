@@ -38,6 +38,9 @@ class BlochSpheres : public QWidget {
 
  private:
   void UpdateHeight();
+  // Spheres per row, and the size of each one's square.
+  int Columns() const;
+  double CellSize() const;
 
   std::vector<BlochVector> vectors_;
   std::vector<QString> names_;

@@ -25,6 +25,8 @@ namespace neqsim::gui {
 namespace {
 
 constexpr int kSphereCell = 170;
+// Room under each sphere for its |1⟩ axis label and its own label.
+constexpr int kLabelHeight = 44;
 // Per-qubit views cost O(2^n) per qubit; above this they are skipped.
 constexpr int kLargestPerQubitState = 22;
 constexpr int kAmplitudeRows = 256;
@@ -63,10 +65,20 @@ void BlochSpheres::contextMenuEvent(QContextMenuEvent* event) {
   if (menu.exec(event->globalPos()) == export_action) ExportWidgetPicture(this, QStringLiteral("bloch_spheres"));
 }
 
+int BlochSpheres::Columns() const {
+  const int count = std::max(1, static_cast<int>(vectors_.size()));
+  return std::clamp(width() / kSphereCell, 1, count);
+}
+
+double BlochSpheres::CellSize() const {
+  // Spheres grow into the space there is, up to half again their least.
+  return std::min(kSphereCell * 1.5, static_cast<double>(width()) / Columns());
+}
+
 void BlochSpheres::UpdateHeight() {
-  const int columns = std::max(1, width() / kSphereCell);
+  const int columns = Columns();
   const int rows = (static_cast<int>(vectors_.size()) + columns - 1) / columns;
-  setMinimumHeight(std::max(1, rows) * (kSphereCell + 30));
+  setMinimumHeight(static_cast<int>(std::max(1, rows) * (CellSize() + kLabelHeight)));
 }
 
 void BlochSpheres::resizeEvent(QResizeEvent* event) {
@@ -92,13 +104,16 @@ void BlochSpheres::paintEvent(QPaintEvent* /*event*/) {
     return QPointF(rotated_y, -screen_y);
   };
 
-  const int columns = std::max(1, width() / kSphereCell);
+  const int columns = Columns();
+  const double cell = CellSize();
+  // The grid centred in the width.
+  const double left = (width() - cell * columns) / 2.0;
   for (std::size_t i = 0; i < vectors_.size(); ++i) {
     const int column = static_cast<int>(i) % columns;
     const int row = static_cast<int>(i) / columns;
-    const QPointF center(column * kSphereCell + kSphereCell / 2.0,
-                         row * (kSphereCell + 30) + kSphereCell / 2.0 + 4);
-    const double radius = kSphereCell * 0.36;
+    const QPointF center(left + column * cell + cell / 2.0,
+                         row * (cell + kLabelHeight) + cell / 2.0 + 4);
+    const double radius = cell * 0.36;
     auto to_screen = [&](double x, double y, double z) {
       return center + project(x, y, z) * radius;
     };
@@ -160,15 +175,25 @@ void BlochSpheres::paintEvent(QPaintEvent* /*event*/) {
     painter.drawEllipse(tip, 4.0, 4.0);
     painter.setBrush(Qt::NoBrush);
 
+    // The label below the |1⟩ axis label, never on it.
+    const QRectF text_box(center.x() - cell / 2.0, center.y() + radius * 1.15 + 16, cell,
+                          kLabelHeight + 8);
+    QFont bold = font;
+    bold.setBold(true);
+    painter.setFont(bold);
     painter.setPen(Qt::black);
-    const QRectF text_box(center.x() - kSphereCell / 2.0, center.y() + radius + 6, kSphereCell, 32);
     painter.drawText(text_box, Qt::AlignHCenter | Qt::AlignTop,
-                     QStringLiteral("%1   |r| = %2\n(%3, %4, %5)")
-                         .arg(i < names_.size() ? names_[i] : QStringLiteral("q%1").arg(i))
-                         .arg(length, 0, 'f', 3)
-                         .arg(vector.x, 0, 'f', 3)
-                         .arg(vector.y, 0, 'f', 3)
-                         .arg(vector.z, 0, 'f', 3));
+                     i < names_.size() ? names_[i] : QStringLiteral("q%1").arg(i));
+    painter.setFont(font);
+    painter.setPen(QColor(85, 85, 85));
+    const QString detail =
+        length < 0.005 ? QStringLiteral("|r| = 0: fully entangled")
+                       : QStringLiteral("|r| = %1   (%2, %3, %4)")
+                             .arg(length, 0, 'f', 3)
+                             .arg(vector.x, 0, 'f', 2)
+                             .arg(vector.y, 0, 'f', 2)
+                             .arg(vector.z, 0, 'f', 2);
+    painter.drawText(text_box.translated(0, 15), Qt::AlignHCenter | Qt::AlignTop, detail);
   }
 }
 
@@ -376,7 +401,9 @@ void StateView::SetState(const quantum::QuantumState& state, const QString& capt
     entanglement_->setItem(row, 1, Cell(QString::number(BinaryEntropy((1.0 + length) / 2.0), 'f', 6)));
     ++row;
   }
-  if (qubits >= 2) {
+  // (With fewer than 4 qubits, half the register is one qubit: a row
+  // already shown above.)
+  if (qubits >= 4) {
     std::vector<int> half;
     for (int q = 0; q < qubits / 2; ++q) half.push_back(q);
     try {
