@@ -12,6 +12,9 @@ Run `neqsim-<version>-Windows-x64.exe`. It installs into
 desktop, opens `.nqs` files with it, and can put `neqsim` on the `PATH`
 (tick the box). Uninstall from *Settings > Apps*.
 
+The installer is not code-signed, so Windows may say "Windows protected
+your PC". Click **More info**, then **Run anyway**.
+
 The `.zip` is the same files without an installer: unzip anywhere and run
 `bin\neqsim-studio.exe`.
 
