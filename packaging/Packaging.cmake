@@ -15,6 +15,11 @@
 
 set(neqsim_packaging ${PROJECT_SOURCE_DIR}/packaging)
 
+# The installers want a .txt license file; LICENSE at the top of the
+# repository is the one copy of the text.
+set(neqsim_license_file ${PROJECT_BINARY_DIR}/LICENSE.txt)
+configure_file(${PROJECT_SOURCE_DIR}/LICENSE ${neqsim_license_file} COPYONLY)
+
 # ------------------------------------------------------------ data files
 if(APPLE AND neqsim_has_gui)
   set(neqsim_data_destination "neQsim Studio.app/Contents/Resources")
@@ -28,7 +33,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/examples/
   DESTINATION "${neqsim_data_destination}/examples"
   FILES_MATCHING PATTERN "*.nqs" PATTERN "*.qasm" PATTERN "*.txt"
   PATTERN "runs" EXCLUDE)
-install(FILES ${PROJECT_SOURCE_DIR}/README.md ${neqsim_packaging}/LICENSE.txt
+install(FILES ${PROJECT_SOURCE_DIR}/README.md ${neqsim_license_file}
   DESTINATION "${neqsim_doc_destination}")
 if(EXISTS ${PROJECT_SOURCE_DIR}/docs)
   install(DIRECTORY ${PROJECT_SOURCE_DIR}/docs/
@@ -111,12 +116,12 @@ string(CONCAT CPACK_PACKAGE_DESCRIPTION
   "shows states, results with error bars, numerical diagnostics and a "
   "convergence check. The neqsim command-line tool runs the same files.")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "neQsim")
-set(CPACK_RESOURCE_FILE_LICENSE ${neqsim_packaging}/LICENSE.txt)
+set(CPACK_RESOURCE_FILE_LICENSE ${neqsim_license_file})
 set(CPACK_PACKAGE_EXECUTABLES "neqsim-studio" "neQsim Studio")
 set(CPACK_STRIP_FILES ON)
 set(CPACK_PACKAGE_CHECKSUM SHA256)
 set(CPACK_SOURCE_IGNORE_FILES "/build/" "/\\\\.git/" "/runs/")
-set(NEQSIM_PACKAGE_MAINTAINER "neQsim maintainers" CACHE STRING
+set(NEQSIM_PACKAGE_MAINTAINER "Jack Nero <jnero@nd.edu>" CACHE STRING
   "Maintainer named in Linux packages")
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
@@ -177,7 +182,7 @@ else()
   set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins")
   set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-svg-plugins, qt6-wayland")
   set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
-  set(CPACK_RPM_PACKAGE_LICENSE "Proprietary")
+  set(CPACK_RPM_PACKAGE_LICENSE "MIT")
   set(CPACK_RPM_PACKAGE_GROUP "Applications/Engineering")
   set(CPACK_RPM_PACKAGE_AUTOREQ ON)
 endif()

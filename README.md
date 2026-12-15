@@ -357,3 +357,11 @@ combines with other gates, pauses, diagrams, and measurements.
 - Gates are stored as dense matrices, so very wide gates (more than about 10
   qubits) should be decomposed, as the Grover demo does.
 - No classically controlled gates (measure, then branch).
+
+## License
+
+neQsim is free software under the [MIT License](LICENSE): anyone may use,
+copy, modify and distribute it. neQsim Studio bundles
+[JKQTMathText](https://github.com/jkriege2/JKQtPlotter) (LGPL 2.1) and the
+XITS fonts (SIL Open Font License 1.1), which keep their own licenses; see
+`third_party/jkqtmathtext`.
