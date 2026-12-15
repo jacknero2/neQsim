@@ -86,7 +86,8 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
-          version=$(grep -m1 -oP 'VERSION \K[0-9.]+' CMakeLists.txt)
+          # The project's version, not cmake_minimum_required's.
+          version=$(grep -A2 '^project(' CMakeLists.txt | grep -m1 -oP 'VERSION \K[0-9.]+')
           export LINUXDEPLOY_OUTPUT_VERSION=$version
           export QMAKE=$(which qmake)
           export EXTRA_QT_MODULES="svg"
@@ -97,7 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: neqsim-appimage
-          path: "*.AppImage"
+          path: neQsim_Studio-*.AppImage
 
   macos:
     strategy:
@@ -161,8 +162,8 @@ jobs:
         with:
           name: neqsim-windows
           path: |
-            build/package/*.exe
-            build/package/*.zip
+            build/package/neqsim-*.exe
+            build/package/neqsim-*.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -178,7 +179,7 @@ jobs:
         with:
           files: |
             artifacts/**/*.deb
-            artifacts/**/*.AppImage
+            artifacts/**/neQsim_Studio-*.AppImage
             artifacts/**/*.dmg
-            artifacts/**/*.exe
-            artifacts/**/*.zip
+            artifacts/**/neqsim-*.exe
+            artifacts/**/neqsim-*.zip
